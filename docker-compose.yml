@@ -1,0 +1,22 @@
+services:
+  musicdock:
+    build: .
+    image: thntime/ruic-musicdock:local
+    container_name: musicdock
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - ./data:/data
+      - ./music:/music
+    environment:
+      MUSICDOCK_HOST: "0.0.0.0"
+      MUSICDOCK_PORT: "8765"
+      MUSICDOCK_HOME: "/data"
+      MUSICDOCK_MUSIC_DIR: "/music"
+      TZ: "Asia/Shanghai"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

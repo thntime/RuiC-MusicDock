@@ -1,0 +1,177 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: musicdock-main
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e '.[dev]'
+
+      - name: Plan version
+        id: plan
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$(python .github/scripts/release_policy.py plan)"
+          echo "$out"
+          version="$(printf '%s\n' "$out" | sed -n 's/^version=//p')"
+          resume="$(printf '%s\n' "$out" | sed -n 's/^resume=//p')"
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "resume=$resume" >> "$GITHUB_OUTPUT"
+
+      - name: Write release version
+        run: python .github/scripts/release_policy.py set "${{ steps.plan.outputs.version }}"
+
+      - name: Run tests
+        run: python -m pytest -q
+
+      - name: Configure git identity
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+
+      - name: Commit version bump
+        if: steps.plan.outputs.resume != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git diff --name-only)" = "musicdock/_version.py"
+          git add musicdock/_version.py
+          git commit -m "chore(release): v${{ steps.plan.outputs.version }} [skip ci]"
+          git tag -a "v${{ steps.plan.outputs.version }}" -m "MusicDock ${{ steps.plan.outputs.version }}"
+
+      - name: Validate compose
+        run: docker compose config --quiet
+
+      - name: Build Docker image
+        run: docker build -t "thntime/ruic-musicdock:${{ steps.plan.outputs.version }}" .
+
+      - name: Smoke test Docker image
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION='${{ steps.plan.outputs.version }}'
+          IMAGE="thntime/ruic-musicdock:$VERSION"
+          DATA="$RUNNER_TEMP/musicdock-data"
+          MUSIC="$RUNNER_TEMP/musicdock-music"
+          rm -rf "$DATA" "$MUSIC"
+          mkdir -p "$DATA" "$MUSIC"
+          docker run -d --name musicdock-smoke -p 127.0.0.1:18765:8765 \
+            -v "$DATA:/data" -v "$MUSIC:/music" \
+            -e MUSICDOCK_HOST=0.0.0.0 -e MUSICDOCK_PORT=8765 \
+            -e MUSICDOCK_HOME=/data -e MUSICDOCK_MUSIC_DIR=/music \
+            "$IMAGE"
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18765/api/health > "$RUNNER_TEMP/health.json"; then break; fi
+            sleep 1
+          done
+          python - "$VERSION" "$RUNNER_TEMP/health.json" <<'PY'
+          import json
+          import sys
+
+          version, path = sys.argv[1], sys.argv[2]
+          with open(path, encoding="utf-8") as handle:
+              payload = json.load(handle)
+          assert payload["app"] == "MusicDock", payload
+          assert payload["version"] == version, payload
+          print(f"health ok: {payload['app']} {payload['version']}")
+          PY
+          code="$(curl -fsS -o "$RUNNER_TEMP/home.html" -w '%{http_code}' http://127.0.0.1:18765/)"
+          test "$code" = "200"
+          grep -q 'MusicDock' "$RUNNER_TEMP/home.html"
+          test -s "$DATA/library.db"
+          printf 'ok\n' > "$MUSIC/.deploy-check"
+          docker rm -f musicdock-smoke
+          docker run -d --name musicdock-smoke -p 127.0.0.1:18765:8765 \
+            -v "$DATA:/data" -v "$MUSIC:/music" "$IMAGE"
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18765/api/health > "$RUNNER_TEMP/health-2.json"; then break; fi
+            sleep 1
+          done
+          python - "$VERSION" "$RUNNER_TEMP/health-2.json" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[2], encoding="utf-8") as handle:
+              payload = json.load(handle)
+          assert payload["app"] == "MusicDock" and payload["version"] == sys.argv[1], payload
+          print("recreated container health ok")
+          PY
+          docker exec musicdock-smoke cat /music/.deploy-check | grep -qx ok
+          docker rm -f musicdock-smoke
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Push image
+        id: push
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION='${{ steps.plan.outputs.version }}'
+          IMAGE="thntime/ruic-musicdock:$VERSION"
+          docker tag "$IMAGE" thntime/ruic-musicdock:latest
+          docker push "$IMAGE"
+          docker push thntime/ruic-musicdock:latest
+          digest="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE" | awk -F@ '/thntime\/ruic-musicdock@/{print $2; exit}')"
+          test -n "$digest"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "- Docker \`$IMAGE\` digest: \`$digest\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Push release commit and tag
+        if: steps.plan.outputs.resume != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git push --atomic origin HEAD:main "refs/tags/v${{ steps.plan.outputs.version }}"
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION='${{ steps.plan.outputs.version }}'
+          TAG="v$VERSION"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "release $TAG already exists"
+            exit 0
+          fi
+          cat > "$RUNNER_TEMP/release-notes.md" <<EOF
+          Docker image: \`thntime/ruic-musicdock:$VERSION\`
+          Digest: \`${{ steps.push.outputs.digest }}\`
+
+          \`\`\`bash
+          docker pull thntime/ruic-musicdock:$VERSION
+          \`\`\`
+          EOF
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/release-notes.md"

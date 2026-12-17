@@ -1,0 +1,70 @@
+# Docker 部署
+
+MusicDock 可以打包成单进程 Python 容器。上游源码不依赖 ffmpeg、Node.js 或外部数据库。
+
+## 镜像
+
+- Docker Hub：`thntime/ruic-musicdock`。
+- 每次成功发布都会同时推送四段版本号（如 `1.1.0.1`）和 `latest`；GitHub tag 为 `v1.1.0.1`。
+- 只构建 `linux/amd64`，不发布 GHCR。
+- 服务没有账号和鉴权。默认只绑定宿主机 `127.0.0.1`；如要开放到其他机器，需自行评估网络边界。
+
+## 本地构建
+
+```bash
+docker compose up -d --build
+curl -fsS http://127.0.0.1:8765/api/health
+```
+
+仓库里的 `docker-compose.yml` 使用本机构建镜像 `thntime/ruic-musicdock:local`，容器内监听 `0.0.0.0:8765`，宿主机只映射到 `127.0.0.1:8765`。
+
+停止：`docker compose down`。曲库和下载分别保存在仓库下的 `./data` 和 `./music`。
+
+## 数据与备份
+
+- `/data`：`library.db`、缓存。
+- `/music`：下载的音频、歌词和封面。
+
+备份前先停止容器，再把 `./data` 和 `./music` 两个目录一起打包；恢复时解压回原位，再启动容器。
+
+```bash
+docker compose stop
+tar -czf musicdock-backup-$(date +%Y%m%d-%H%M%S).tar.gz data music
+docker compose start
+```
+
+## 生产 compose 示例
+
+生产环境应固定版本，不使用 `build`，也不挂 Docker socket：
+
+```yaml
+services:
+  musicdock:
+    image: thntime/ruic-musicdock:1.1.0.1
+    container_name: musicdock
+    restart: unless-stopped
+    ports:
+      - "8765:8765"
+    volumes:
+      - ./data:/data
+      - ./music:/music
+    environment:
+      MUSICDOCK_HOST: "0.0.0.0"
+      MUSICDOCK_PORT: "8765"
+      MUSICDOCK_HOME: "/data"
+      MUSICDOCK_MUSIC_DIR: "/music"
+      TZ: "Asia/Shanghai"
+```
+
+## 升级与回滚
+
+1. 备份当前 compose 文件和 `data`、`music`。
+2. 把 `image` 的版本改成新的四段 tag，执行 `docker compose pull && docker compose up -d`。
+3. 检查 `docker compose ps` 为 healthy，并请求 `http://127.0.0.1:8765/api/health` 确认 `version`。
+4. 回滚时把 `image` 改回旧 tag，再执行 `docker compose up -d`；数据卷保持不动。
+
+升级或回滚失败时，恢复 compose 备份并重新 `docker compose up -d`。
+
+## thntime.fun 实例
+
+家庭服务器部署目录是 `/data/music-server/`，容器名 `musicdock`，宿主端口 `8765`，入口 `http://thntime.fun:8765`。目录内另有 `README.md` 记录本次镜像 digest 和维护命令。
