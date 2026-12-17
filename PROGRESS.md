@@ -8,4 +8,6 @@
 - 已完成 `release_policy.py`、`sync_upstream.py`、`release.yml`、`sync-upstream.yml`；本地临时 Git 仓库验证了正常合并、仅版本文件冲突、其他文件冲突、测试失败后中止四条路径。
 - 2026-12-17 17:19：初始提交 `2947118` 推送后，Release 运行 `50019042475` 成功；`v1.1.0.0` tag 指向 `2ef64cb`，GitHub Release 已创建，Docker Hub `1.1.0.0` 与 `latest` 的 digest 都是 `sha256:256bc77d673637a4803a804ea043bd2975befe1abf2064facb998b6c265167e4`；smoke 日志显示 health 版本 1.1.0.0，重建容器后探测文件仍在。
 - 2026-12-17 17:20：首次 sync-upstream 运行 `50019436237` 失败：merge 前没配 Git 身份，exit 128；main 和 tag 未变，自动创建了 issue #1，说明失败信号生效。修复是把 git config 步骤提前。
-- 下一步：带着修复和文档提交再跑一次 sync-upstream 成功路径，产出 v1.1.0.1，再验证无更新路径与重跑幂等，随后上线。
+- 2026-12-17 17:23：修复后 sync 运行 `50019700620` 成功，把临时分支 `test/upstream-sim-normal`（文档提交）合入 main 并显式触发 Release；Release 运行 `50019764218` 产出 `v1.1.0.1`（tag 指向 `96df67f`）和同名 Release，Docker Hub `1.1.0.1`/`latest` 当时 digest 为 `sha256:51df550e1c4cde36195ce89373c5374dde85eb89a5c6ab320807effd250a999c`。临时分支已删除，issue #1 已带修复说明关闭。
+- 2026-12-17 17:25：手动重跑 Release（运行 `50020116648`）得到 `resume=true`、未新增 tag/提交，但重新构建并覆盖了 `1.1.0.1`/`latest` 的 digest（变为 `sha256:672d5753a8b0b9adb25bd00771c232d2b5d7334258abb7799e367ae9b97beada`），暴露“已完成重跑仍重建镜像”的缺陷。已在 release.yml 加完成态检查：resume 且 Release 已存在时跳过构建、推送和发布；并修正 1.1.0.1 Release 的 digest 记录。
+- 下一步：提交该修复（会按规则产生下一版），再跑一次已完成态重跑确认 digest 不变；然后验证 sync 无更新路径并上线。
