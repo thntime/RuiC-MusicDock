@@ -87,7 +87,9 @@ class NeteaseSource(MusicSource):
     async def resolve(
         self, client: httpx.AsyncClient, track: Track, prefer_lossless: bool = True
     ) -> AudioTarget:
+        mirror_attempted = False
         if prefer_lossless and mirror_available():
+            mirror_attempted = True
             mirror = await resolve_netease_lossless(client, track.source_id)
             if mirror:
                 return mirror
@@ -136,6 +138,14 @@ class NeteaseSource(MusicSource):
                 )
         except Exception:
             pass
+
+        # 官方播放地址对不少会员曲目直接返回空 URL，外链则返回 HTML 页面。
+        # 试听虽然不优先无损，但这些曲目仍要靠公开镜像兜底，否则会直接 502。
+        if not mirror_attempted and mirror_available():
+            mirror = await resolve_netease_lossless(client, track.source_id)
+            if mirror:
+                return mirror
+
         raise SourceError("这首在网易云暂时没有可公开访问的音频（可能需要会员）")
 
     async def lyrics(

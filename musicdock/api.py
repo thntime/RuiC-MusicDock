@@ -225,6 +225,13 @@ def create_app() -> FastAPI:
                 value = upstream.headers.get(key)
                 if value:
                     passthrough[key] = value
+            # 某些上游把 FLAC/MP3 标成 application/octet-stream，甚至把 FLAC 标成
+            # audio/mpeg；按已解析出的真实扩展名覆盖，浏览器才能立刻走媒体解码。
+            audio_type = _AUDIO_TYPES.get(str(target.ext or "").lower().lstrip("."))
+            if audio_type:
+                passthrough["content-type"] = audio_type
+            if upstream.status_code == 206:
+                passthrough.setdefault("accept-ranges", "bytes")
 
             async def body():
                 try:
