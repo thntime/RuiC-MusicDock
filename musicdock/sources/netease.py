@@ -95,6 +95,11 @@ class NeteaseSource(MusicSource):
                 return mirror
 
         # 官方播放地址：未登录一般给到 320K
+        official_headers = dict(_HEADERS)
+        if not prefer_lossless:
+            # 带上公开的 PC 客户端 Cookie 后，付费曲也能拿到官方 45 秒试听片段；
+            # 下载路径不能走这里，否则会把试听片段当整首歌保存。
+            official_headers["Cookie"] = "os=pc; appver=8.9.70"
         try:
             payload = await fetch_json(
                 client,
@@ -106,7 +111,7 @@ class NeteaseSource(MusicSource):
                     "level": "exhigh",
                     "encodeType": "mp3",
                 },
-                headers=_HEADERS,
+                headers=official_headers,
                 timeout=10.0,
             )
             item = dig(payload, "data", 0, default={}) or {}

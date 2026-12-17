@@ -21,9 +21,11 @@ def _track() -> Track:
 
 async def test_preview_keeps_official_audio_when_available(monkeypatch):
     events: list[str] = []
+    seen_headers: dict[str, str] = {}
 
     async def fake_fetch_json(*args, **kwargs):
         events.append("official")
+        seen_headers.update(kwargs.get("headers") or {})
         return {
             "data": [
                 {
@@ -49,6 +51,33 @@ async def test_preview_keeps_official_audio_when_available(monkeypatch):
     assert target.url == "https://official.example/song.mp3"
     assert target.provider == "网易云 · 官方播放地址"
     assert events == ["official"]
+    assert "os=pc" in seen_headers.get("Cookie", "")
+
+
+async def test_lossless_download_official_request_does_not_use_trial_cookie(monkeypatch):
+    seen_headers: dict[str, str] = {}
+
+    async def fake_fetch_json(*args, **kwargs):
+        seen_headers.update(kwargs.get("headers") or {})
+        return {
+            "data": [
+                {
+                    "url": "https://official.example/full.mp3",
+                    "br": 320000,
+                    "size": 1234,
+                }
+            ]
+        }
+
+    monkeypatch.setattr(netease, "mirror_available", lambda: False)
+    monkeypatch.setattr(netease, "fetch_json", fake_fetch_json)
+
+    target = await netease.NeteaseSource().resolve(
+        object(), _track(), prefer_lossless=True
+    )
+
+    assert target.url == "https://official.example/full.mp3"
+    assert "Cookie" not in seen_headers
 
 
 async def test_preview_falls_back_to_public_mirror(monkeypatch):
