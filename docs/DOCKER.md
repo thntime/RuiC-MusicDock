@@ -40,7 +40,7 @@ docker compose start
 ```yaml
 services:
   musicdock:
-    image: thntime/ruic-musicdock:1.1.0.1
+    image: thntime/ruic-musicdock:1.1.0.6
     container_name: musicdock
     restart: unless-stopped
     ports:

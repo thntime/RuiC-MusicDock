@@ -101,7 +101,11 @@ class KuwoSource(MusicSource):
     async def resolve(
         self, client: httpx.AsyncClient, track: Track, prefer_lossless: bool = True
     ) -> AudioTarget:
-        attempts = ["2000kflac", "320kmp3"] if prefer_lossless else ["320kmp3", "128kmp3"]
+        attempts = (
+            ["2000kflac", "320kmp3", "128kmp3"]
+            if prefer_lossless
+            else ["320kmp3", "128kmp3"]
+        )
         last_error = ""
         for br in attempts:
             try:
@@ -113,14 +117,6 @@ class KuwoSource(MusicSource):
                 if br == "2000kflac" and target.quality != "flac":
                     continue
                 return target
-        if prefer_lossless:
-            # 有些曲目没有无损，退一步给 320K，而不是直接失败
-            try:
-                target = await self._convert(client, track.source_id, "320kmp3")
-                if target:
-                    return target
-            except (FetchError, SourceError) as exc:
-                last_error = str(exc)
         raise SourceError(last_error or "酷我暂时没有取到可播放的地址")
 
     async def _convert(
@@ -149,9 +145,10 @@ class KuwoSource(MusicSource):
             return None
         fmt = str(data.get("format") or "mp3").lower()
         bitrate = int(float(data.get("bitrate") or 0))
-        # 酷我偶尔返回 mgg 这类容器标记，实际内容仍是 mp3；统一成可播放扩展名
+        # mgg/mflac 等是加密容器，浏览器和 mutagen 都解不开，不能只改扩展名硬当
+        # mp3/flac 用；返回 None 让 resolve 继续试更低码率的公开 MP3。
         if fmt not in {"mp3", "flac", "m4a", "aac", "ogg", "wav", "wma"}:
-            fmt = "flac" if "flac" in url.lower() else "mp3"
+            return None
         if bitrate > 1000:
             bitrate = 320 if fmt == "mp3" else 0
         quality = quality_from(fmt, bitrate)
