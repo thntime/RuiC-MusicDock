@@ -10,4 +10,8 @@
 - 2026-12-17 17:20：首次 sync-upstream 运行 `50019436237` 失败：merge 前没配 Git 身份，exit 128；main 和 tag 未变，自动创建了 issue #1，说明失败信号生效。修复是把 git config 步骤提前。
 - 2026-12-17 17:23：修复后 sync 运行 `50019700620` 成功，把临时分支 `test/upstream-sim-normal`（文档提交）合入 main 并显式触发 Release；Release 运行 `50019764218` 产出 `v1.1.0.1`（tag 指向 `96df67f`）和同名 Release，Docker Hub `1.1.0.1`/`latest` 当时 digest 为 `sha256:51df550e1c4cde36195ce89373c5374dde85eb89a5c6ab320807effd250a999c`。临时分支已删除，issue #1 已带修复说明关闭。
 - 2026-12-17 17:25：手动重跑 Release（运行 `50020116648`）得到 `resume=true`、未新增 tag/提交，但重新构建并覆盖了 `1.1.0.1`/`latest` 的 digest（变为 `sha256:672d5753a8b0b9adb25bd00771c232d2b5d7334258abb7799e367ae9b97beada`），暴露“已完成重跑仍重建镜像”的缺陷。已在 release.yml 加完成态检查：resume 且 Release 已存在时跳过构建、推送和发布；并修正 1.1.0.1 Release 的 digest 记录。
-- 下一步：提交该修复（会按规则产生下一版），再跑一次已完成态重跑确认 digest 不变；然后验证 sync 无更新路径并上线。
+- 2026-12-17 17:27：修复提交 `eef6f3a` 推送后，Release 运行 `50020522105` 产出 `v1.1.0.2`（tag 指向 `861ea9b`），digest 为 `sha256:5b9773f72bb2f786b5002534751b0bc4b40e01c20ae99f36d293dc1d356eab78`。
+- 2026-12-17 17:28：手动重跑 Release（运行 `50020759630`）显示 `version=1.1.0.2`、`resume=true`，命中 `already released; skip build and push`，后续构建/推送/发布步骤全部跳过；Docker Hub digest 保持 `5b9773...`，未新增 tag 或提交。
+- 2026-12-17 17:29：手动运行 sync-upstream（运行 `50020897342`）在真实上游无更新时输出 `up_to_date`，任务绿，tag 数保持 5 个，未触发 Release。
+- 2026-12-17 17:31：在目标机 `/data/music-server/` 写入 compose（sha256 `6b8c977c...`，另存 `docker-compose.yml.bak-20261217-1730`），拉取并启动 `thntime/ruic-musicdock:1.1.0.1`，镜像 RepoDigest 为 `sha256:672d5753...`。容器 `musicdock` healthy；本机与公网 `http://thntime.fun:8765/api/health` 均为 200 且 version=1.1.0.1；`/` 为 200，`data/library.db` 28672 字节；`force-recreate` 后 `/music/.deploy-check` 仍在、数据库大小和 mtime 未变；探测文件已删；ufw 放行 8765/tcp；日志无 traceback；容器总数 29→30，最新创建者只有 musicdock。已写 `/data/music-server/README.md`（digest、启停、备份、升级、回滚）。
+- 下一步：把上线记录和 docs/DOCKER.md 部署记录提交；确认最终 tag/Release/health 状态并收尾。

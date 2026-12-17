@@ -72,3 +72,4 @@ services:
 ## 发布验证
 
 - 2026-12-17：`v1.1.0.0` 已通过 GitHub Actions 测试、Docker 构建与 smoke，推送 Docker Hub `1.1.0.0` 与 `latest`（digest `sha256:256bc77d673637a4803a804ea043bd2975befe1abf2064facb998b6c265167e4`），并创建同名 GitHub Release。
+- 2026-12-17：`v1.1.0.1` 已部署到 thntime.fun 的 `/data/music-server/`（digest `sha256:672d5753a8b0b9adb25bd00771c232d2b5d7334258abb7799e367ae9b97beada`），本机与公网 `/api/health` 均为 200 且 version=1.1.0.1；强制重建容器后数据保持。
