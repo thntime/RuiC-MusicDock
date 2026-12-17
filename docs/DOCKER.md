@@ -40,7 +40,7 @@ docker compose start
 ```yaml
 services:
   musicdock:
-    image: thntime/ruic-musicdock:1.1.0.7
+    image: thntime/ruic-musicdock:1.1.0.8
     container_name: musicdock
     restart: unless-stopped
     ports:
@@ -53,8 +53,15 @@ services:
       MUSICDOCK_PORT: "8765"
       MUSICDOCK_HOME: "/data"
       MUSICDOCK_MUSIC_DIR: "/music"
+      MUSICDOCK_HOST_MUSIC_DIR: "/data/music-server/music"
       TZ: "Asia/Shanghai"
 ```
+
+### 打开目录
+
+Docker 里没有桌面时（无 `DISPLAY`/`WAYLAND_DISPLAY` 或没有 `xdg-open`），"打开目录"、"打开下载目录"和曲库里的"在文件夹中显示"不会调用 `xdg-open`，而是在页面弹出"下载目录"面板：显示容器内路径、可选宿主机路径、`save_dir` 直接文件和下载入口。
+
+`save_dir` 要填容器内路径（如 `/music`），不是宿主机路径。宿主机路径由 `MUSICDOCK_HOST_MUSIC_DIR` 提供；thntime.fun 上是 `/data/music-server/music`。需要强制模式时设 `MUSICDOCK_FOLDER_MODE=browser|native`。Windows/macOS 桌面端的系统文件管理器行为不变。
 
 ## 升级与回滚
 

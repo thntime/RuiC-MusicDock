@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import sys
 import time
@@ -25,7 +26,7 @@ from .http import make_client
 from .library import Library
 from .lyrics import LyricsService
 from .models import Track
-from .platform_utils import open_folder, remove_file, reveal_path
+from .platform_utils import folder_mode, open_folder, remove_file, reveal_path
 from .playlist import fetch_playlist
 from .search import SearchService
 from .tagging import read_cover, read_lyrics
@@ -449,17 +450,53 @@ def create_app() -> FastAPI:
         path = Path(item["path"])
         if not path.exists():
             raise HTTPException(status_code=404, detail="文件不存在")
+        if folder_mode() == "browser":
+            try:
+                return _folder_browser_payload(path.parent, highlight=path.name)
+            except OSError as exc:
+                raise HTTPException(status_code=400, detail=f"无法读取目录：{exc}") from exc
         try:
             reveal_path(path)
         except OSError as exc:
             raise HTTPException(status_code=500, detail=f"无法打开文件夹：{exc}") from exc
         return {"ok": True}
 
+    @app.get("/api/folder/file")
+    async def folder_file(request: Request, name: str = Query(..., min_length=1)):
+        library: Library = request.app.state.library
+        root = Path(library.settings().get("save_dir", MUSIC_DIR)).expanduser()
+        if (
+            name in {".", ".."}
+            or "/" in name
+            or "\\" in name
+            or "\x00" in name
+            or Path(name).is_absolute()
+        ):
+            raise HTTPException(status_code=400, detail="非法文件名")
+        try:
+            root_resolved = root.resolve(strict=True)
+            resolved = (root / name).resolve(strict=True)
+        except (OSError, ValueError) as exc:
+            raise HTTPException(status_code=404, detail="文件不存在") from exc
+        if not resolved.is_relative_to(root_resolved):
+            raise HTTPException(status_code=403, detail="文件不在下载目录内")
+        if not resolved.is_file():
+            raise HTTPException(status_code=404, detail="文件不存在")
+        return _stream_file(resolved, request)
+
     @app.post("/api/open-folder")
     async def open_music_folder(request: Request):
         library: Library = request.app.state.library
         folder = Path(library.settings().get("save_dir", MUSIC_DIR)).expanduser()
-        folder.mkdir(parents=True, exist_ok=True)
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise HTTPException(status_code=400, detail=f"无法读取目录：{exc}") from exc
+        if folder_mode() == "browser":
+            try:
+                return _folder_browser_payload(folder)
+            except OSError as exc:
+                raise HTTPException(status_code=400, detail=f"无法读取目录：{exc}") from exc
         try:
             open_folder(folder)
         except OSError as exc:
@@ -531,6 +568,42 @@ def create_app() -> FastAPI:
 
 def _sse(event: dict[str, Any]) -> str:
     return f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+
+
+def _host_music_path(folder: Path) -> str | None:
+    raw = os.environ.get("MUSICDOCK_HOST_MUSIC_DIR", "").strip()
+    if not raw:
+        return None
+    try:
+        relative = folder.resolve().relative_to(MUSIC_DIR.resolve())
+    except (OSError, ValueError):
+        return None
+    return str(Path(raw).expanduser() / relative)
+
+
+def _folder_browser_payload(folder: Path, highlight: str | None = None) -> dict[str, Any]:
+    entries: list[dict[str, Any]] = []
+    for child in sorted(folder.iterdir(), key=lambda path: path.name.casefold()):
+        if child.is_symlink() or not child.is_file():
+            continue
+        stat = child.stat()
+        entries.append(
+            {
+                "name": child.name,
+                "size": stat.st_size,
+                "mtime": int(stat.st_mtime),
+            }
+        )
+    payload: dict[str, Any] = {
+        "ok": True,
+        "mode": "browser",
+        "path": str(folder),
+        "host_path": _host_music_path(folder),
+        "entries": entries,
+    }
+    if highlight:
+        payload["highlight"] = highlight
+    return payload
 
 
 def _require_track(request: Request, uid: str) -> Track:

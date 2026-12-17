@@ -15,6 +15,7 @@ Windows 上不要用 `explorer /select,<路径>` 拼命令行：explorer.exe 自
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -23,6 +24,20 @@ from pathlib import Path
 # Windows 上「文件被占用」的错误码：ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION /
 # ERROR_ACCESS_DENIED（杀毒软件正在扫描时常见）
 _WINDOWS_BUSY_CODES = {5, 32, 33}
+
+
+def folder_mode(platform: str | None = None) -> str:
+    """返回目录入口模式：browser 用网页面板，native 调系统文件管理器。"""
+    forced = os.environ.get("MUSICDOCK_FOLDER_MODE", "").strip().lower()
+    if forced in {"browser", "native"}:
+        return forced
+    platform = platform or sys.platform
+    if platform.startswith("linux"):
+        if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+            return "browser"
+        if shutil.which("xdg-open") is None:
+            return "browser"
+    return "native"
 
 
 def reveal_command(path: Path, platform: str | None = None) -> list[str] | None:

@@ -136,6 +136,17 @@ function fmtBytes(bytes) {
   return `${value} B`;
 }
 
+function fmtFileTime(seconds) {
+  const time = Number(seconds) * 1000;
+  if (!Number.isFinite(time) || time <= 0) return "—";
+  return new Date(time).toLocaleString("zh-CN", {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 function fmtSpeed(bytesPerSecond) {
   const value = Number(bytesPerSecond) || 0;
   if (value <= 0) return "";
@@ -1089,9 +1100,114 @@ function closeQueue() {
   document.body.classList.remove("drawer-open");
 }
 
+async function copyFolderPath(text) {
+  let copied = false;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    }
+  } catch {
+    copied = false;
+  }
+  if (!copied) {
+    const area = el("textarea", {
+      style: "position:fixed;left:-9999px;top:0",
+      "aria-hidden": "true",
+    });
+    area.value = text;
+    document.body.append(area);
+    area.focus();
+    area.select();
+    try {
+      copied = document.execCommand("copy");
+    } catch {
+      copied = false;
+    }
+    area.remove();
+  }
+  toast(
+    copied ? "路径已复制" : "复制失败",
+    copied ? text : "请手动选中路径复制。",
+    copied ? "success" : "error"
+  );
+}
+
+function openFolderBrowser(payload) {
+  const path = String(payload.path || "");
+  const hostPath = payload.host_path ? String(payload.host_path) : "";
+  const entries = Array.isArray(payload.entries) ? payload.entries : [];
+  const highlight = String(payload.highlight || "");
+  const body = el("div", { class: "folder-browser" });
+
+  function pathRow(label, value) {
+    return el(
+      "div",
+      { class: "folder-path-row" },
+      el("span", { class: "folder-path-label", text: label }),
+      el("code", { class: "folder-path-value", text: value }),
+      el(
+        "button",
+        {
+          type: "button",
+          class: "btn btn-ghost folder-copy",
+          onclick: () => copyFolderPath(value),
+        },
+        "复制路径"
+      )
+    );
+  }
+
+  body.append(el("div", { class: "folder-paths" }, pathRow("容器内路径", path)));
+  if (hostPath) body.append(el("div", { class: "folder-paths" }, pathRow("宿主机路径", hostPath)));
+  if (!entries.length) {
+    body.append(el("p", { class: "folder-empty", text: "目录为空" }));
+  } else {
+    const list = el("div", { class: "folder-file-list" });
+    for (const entry of entries) {
+      const name = String(entry.name || "");
+      const row = el(
+        "div",
+        { class: `folder-file-row${name === highlight ? " is-highlight" : ""}` },
+        el(
+          "div",
+          { class: "folder-file-main" },
+          el("span", { class: "folder-file-name", text: name, title: name }),
+          el("span", {
+            class: "folder-file-meta",
+            text: `${fmtBytes(entry.size)} · ${fmtFileTime(entry.mtime)}`,
+          })
+        ),
+        el(
+          "a",
+          {
+            class: "row-btn",
+            href: `/api/folder/file?name=${encodeURIComponent(name)}`,
+            download: name,
+            title: `下载 ${name}`,
+            "aria-label": `下载 ${name}`,
+          },
+          icon("download")
+        )
+      );
+      list.append(row);
+    }
+    body.append(list);
+  }
+
+  openModal({
+    title: "下载目录",
+    body,
+    footer: el("button", { type: "button", class: "btn btn-ghost", onclick: closeModal }, "关闭"),
+  });
+  const marked = $("#modalBody .folder-file-row.is-highlight");
+  if (marked) marked.scrollIntoView({ block: "center" });
+}
+
 async function openMusicFolder() {
   try {
-    await api("/api/open-folder", { method: "POST", body: "{}" });
+    const payload = await api("/api/open-folder", { method: "POST", body: "{}" });
+    if (payload.mode === "browser") openFolderBrowser(payload);
   } catch (error) {
     toast("无法打开目录", error.message, "error");
   }
@@ -1285,7 +1401,8 @@ async function handleLibraryAction(event) {
   }
   if (button.dataset.lib === "reveal") {
     try {
-      await api(`/api/library/${id}/reveal`, { method: "POST", body: "{}" });
+      const payload = await api(`/api/library/${id}/reveal`, { method: "POST", body: "{}" });
+      if (payload.mode === "browser") openFolderBrowser(payload);
     } catch (error) {
       toast("无法定位文件", error.message, "error");
     }

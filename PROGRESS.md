@@ -21,3 +21,14 @@
 - 2026-12-17 18:05：扩大浏览器抽测发现 `kuwo:152809941` 虽返回 206，但 `audio` 报 `DEMUXER_ERROR_COULD_NOT_OPEN`。根因：酷我 320k 接口返回 `format=mgg` + `ekey` 的加密容器，`kuwo.py` 把它强行当 mp3；请求 `128kmp3` 返回的才是正常 `ID3` MP3。已修为遇到 `mgg/mflac` 等未知格式直接跳过，并让无损下载也可降到 128K；新增 `tests/test_kuwo_preview.py` 5 条测试，全套 76 passed。其他抽测：5sing、Audius、ccmixter、jamendo、FMA 可播；酷我的 ogg/aac/mp3 正常结果可播。待发下一版并部署验证酷我。
 - 2026-12-17 18:13：酷我修复发成 `v1.1.0.6`（digest `sha256:679b91fe58533068e249924d6d883bdc826359619e4df5e9291149cb3e32fe18`，76 passed），备份 `docker-compose.yml.bak-20261217-181314` 后部署。浏览器复测 `kuwo:152809941` 1.1 秒开始播放（128K MP3），`kuwo:487293684`（ogg）、5sing、Audius 也都播放成功；但重启后网易云仍 502，因为 GD 镜像此时返回 Cloudflare 521。
 - 2026-12-17 18:17：发现网易云官方播放 API 加公开 PC Cookie（`os=pc; appver=8.9.70`）后，付费曲也返回 45 秒官方试听 URL（`br=128008, size=721023`，HTTP 206），无需依赖外部镜像。已让 `prefer_lossless=False` 的试听请求带该 Cookie，下载路径不带 Cookie（避免把 45 秒试听当整首歌）；镜像仍保留为兜底。新增 Cookie 回归断言，全套 77 passed。待发下一版并部署验证。
+
+2026-12-17 19:25 目录面板任务 0 开工回执
+- 目标：Docker 无桌面时把目录入口改成网页目录面板，桌面端保留原行为。
+- 顺序：能力判断/后端载荷 → 前端弹窗 → 测试反向验证 → 发版部署。
+- 基线：main 7bd36b3（v1.1.0.7），工作区干净，pytest 77 passed，0 failed，0 skipped。
+- 线上：3400 端口 health=1.1.0.7，musicdock healthy，library count=0。
+- 证据：容器无 xdg-open、无 DISPLAY/WAYLAND；挂载 data→/data、music→/music；open-folder 返回 500。
+- 范围：只改白名单文件与 /data/music-server 的 compose/README；不动其他容器、端口、网络、上游。
+- 最大风险：把浏览器目录做成任意路径文件浏览器，必须限制到 save_dir 直接文件并挡住穿越/符号链接。
+- 19:33 已完成：`platform_utils.folder_mode` 自动/强制判断；browser 模式 open-folder、reveal 返回目录载荷；`/api/folder/file` 支持 Range 并限制 save_dir 直接文件；前端目录面板、复制路径、下载链接、highlight 已接入 4 个入口。
+- 19:33 测试：新增 `tests/test_folder_browser.py` 10 条（含无 xdg-open 自动 browser、native 回退、列表、reveal、Range、穿越、符号链接逃逸），全套 87 passed；本地无头 Edge 四个入口均弹面板、无“无法打开目录”toast、可下载 ui-check.mp3，reveal 高亮通过。
