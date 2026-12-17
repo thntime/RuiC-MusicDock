@@ -68,3 +68,7 @@ services:
 ## thntime.fun 实例
 
 家庭服务器部署目录是 `/data/music-server/`，容器名 `musicdock`，宿主端口 `8765`，入口 `http://thntime.fun:8765`。目录内另有 `README.md` 记录本次镜像 digest 和维护命令。
+
+## 发布验证
+
+- 2026-12-17：`v1.1.0.0` 已通过 GitHub Actions 测试、Docker 构建与 smoke，推送 Docker Hub `1.1.0.0` 与 `latest`（digest `sha256:256bc77d673637a4803a804ea043bd2975befe1abf2064facb998b6c265167e4`），并创建同名 GitHub Release。
