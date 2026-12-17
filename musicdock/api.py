@@ -372,6 +372,18 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=404, detail="音频文件已被移动或删除")
         return _stream_file(path, request)
 
+    @app.get("/api/library/{item_id}/download")
+    async def library_download(request: Request, item_id: int):
+        library: Library = request.app.state.library
+        item = library.get(item_id)
+        if not item:
+            raise HTTPException(status_code=404, detail="记录不存在")
+        path = Path(item["path"])
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="音频文件已被移动或删除")
+        filename = sanitize_filename(f"{item['artist_text']} - {item['title']}") + path.suffix.lower()
+        return _stream_file(path, request, download_name=filename)
+
     @app.get("/api/library/{item_id}/lyrics")
     async def library_lyrics(request: Request, item_id: int):
         library: Library = request.app.state.library
@@ -625,15 +637,23 @@ def _resolve_item(search_service: SearchService, item: dict[str, Any]) -> Track 
     return None
 
 
-def _stream_file(path: Path, request: Request) -> StreamingResponse | FileResponse:
+def _stream_file(
+    path: Path, request: Request, download_name: str | None = None
+) -> StreamingResponse | FileResponse:
     size = path.stat().st_size
     media_type = _AUDIO_TYPES.get(path.suffix.lower().lstrip("."), "application/octet-stream")
+    headers = {"Accept-Ranges": "bytes", "Content-Length": str(size)}
+    if download_name:
+        headers["Content-Disposition"] = (
+            f"attachment; filename=\"download{path.suffix.lower()}\"; "
+            f"filename*=UTF-8''{quote(download_name)}"
+        )
     range_header = request.headers.get("range")
     if not range_header:
         return FileResponse(
             path,
             media_type=media_type,
-            headers={"Accept-Ranges": "bytes", "Content-Length": str(size)},
+            headers=headers,
         )
     parsed = _parse_range(range_header, size)
     if not parsed:
@@ -649,8 +669,8 @@ def _stream_file(path: Path, request: Request) -> StreamingResponse | FileRespon
         status_code=206,
         media_type=media_type,
         headers={
+            **headers,
             "Content-Range": f"bytes {start}-{end}/{size}",
-            "Accept-Ranges": "bytes",
             "Content-Length": str(length),
         },
     )

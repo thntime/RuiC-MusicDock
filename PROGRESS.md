@@ -32,3 +32,5 @@
 - 最大风险：把浏览器目录做成任意路径文件浏览器，必须限制到 save_dir 直接文件并挡住穿越/符号链接。
 - 19:33 已完成：`platform_utils.folder_mode` 自动/强制判断；browser 模式 open-folder、reveal 返回目录载荷；`/api/folder/file` 支持 Range 并限制 save_dir 直接文件；前端目录面板、复制路径、下载链接、highlight 已接入 4 个入口。
 - 19:33 测试：新增 `tests/test_folder_browser.py` 10 条（含无 xdg-open 自动 browser、native 回退、列表、reveal、Range、穿越、符号链接逃逸），全套 87 passed；本地无头 Edge 四个入口均弹面板、无“无法打开目录”toast、可下载 ui-check.mp3，reveal 高亮通过。
+- 23:07 用户反馈“下载是图片、曲库不能播放”。核查：`/api/library/1/cover` 返回 200 `image/png` 112257 字节，`/stream` 返回 206 `audio/flac` 32107090 字节；线上日志无 stream 请求，无头 Edge 点播放按钮 206 且 currentTime=2.68s。根因是旧下箭头实际是“下载专辑封面”，歌名/封面本身也不可点。
+- 23:07 修复：新增 `GET /api/library/{id}/download`（attachment、UTF-8 文件名、Range）；曲库下箭头改“下载歌曲”，封面按钮改图片图标；点歌名/封面可播放/暂停；补 5 按钮列宽与窄屏 grid。新增 `tests/test_library_download.py` 2 条，全套 89 passed；待发 1.1.0.9。

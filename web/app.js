@@ -1284,7 +1284,7 @@ function renderLibrary() {
     row.append(
       el(
         "div",
-        { class: "track-main" },
+        { class: "track-main", title: "点击播放" },
         coverNode({ cover_url: item.cover_url }, "cover"),
         el(
           "div",
@@ -1328,8 +1328,13 @@ function renderLibrary() {
         ),
         el(
           "button",
-          { type: "button", class: "row-btn", dataset: { lib: "cover", id: String(item.id) }, title: "下载专辑封面", "aria-label": "下载专辑封面" },
+          { type: "button", class: "row-btn", dataset: { lib: "download", id: String(item.id) }, title: "下载歌曲", "aria-label": "下载歌曲" },
           icon("download")
+        ),
+        el(
+          "button",
+          { type: "button", class: "row-btn", dataset: { lib: "cover", id: String(item.id) }, title: "下载封面", "aria-label": "下载封面" },
+          icon("image")
         ),
         el(
           "button",
@@ -1363,12 +1368,29 @@ function coverFilename(header, fallback) {
 
 async function handleLibraryAction(event) {
   const button = event.target.closest("[data-lib]");
-  if (!button) return;
+  if (!button) {
+    const row = event.target.closest(".lib-row");
+    if (row && event.target.closest(".track-main")) {
+      const item = state.library.find((entry) => entry.id === Number(row.dataset.id));
+      if (item) playLibraryItem(item);
+    }
+    return;
+  }
   const id = Number(button.dataset.id);
   const item = state.library.find((entry) => entry.id === id);
   if (!item) return;
   if (button.dataset.lib === "play") {
     playLibraryItem(item);
+    return;
+  }
+  if (button.dataset.lib === "download") {
+    const link = document.createElement("a");
+    link.href = `/api/library/${id}/download`;
+    link.download = "";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    toast("开始下载歌曲", `${item.artist_text} - ${item.title}`, "success");
     return;
   }
   if (button.dataset.lib === "cover") {
@@ -1641,6 +1663,10 @@ async function playTrack(track) {
 
 function playLibraryItem(item) {
   const audio = $("#audio");
+  if (state.playing?.kind === "library" && state.playing.id === item.id) {
+    togglePlayback();
+    return;
+  }
   state.playing = { ...item, uid: `library:${item.id}`, kind: "library" };
   ambientPulse();
   resetLyrics();
