@@ -6,4 +6,6 @@
 - 2026-12-17 17:09：旧阻塞记录已挪到 `E:\workspace\zxl_workspace\RuiC-MusicDock-blocked-archive-20261217-1709`；fork 已建，`main=c993ebc`，56 条基线测试通过，Actions 与两个 Docker Hub secret 已就绪。
 - 已完成 Dockerfile、compose、`.dockerignore`、`docs/DOCKER.md`；本地 `pytest -q` = 67 passed（新增 11 条版本策略测试），`actionlint` 无报错。
 - 已完成 `release_policy.py`、`sync_upstream.py`、`release.yml`、`sync-upstream.yml`；本地临时 Git 仓库验证了正常合并、仅版本文件冲突、其他文件冲突、测试失败后中止四条路径。
-- 下一步：提交并推送 main，等待首版 v1.1.0.0 的 Actions 运行；之后制造一次文档变更拿 v1.1.0.1，再上线。
+- 2026-12-17 17:19：初始提交 `2947118` 推送后，Release 运行 `50019042475` 成功；`v1.1.0.0` tag 指向 `2ef64cb`，GitHub Release 已创建，Docker Hub `1.1.0.0` 与 `latest` 的 digest 都是 `sha256:256bc77d673637a4803a804ea043bd2975befe1abf2064facb998b6c265167e4`；smoke 日志显示 health 版本 1.1.0.0，重建容器后探测文件仍在。
+- 2026-12-17 17:20：首次 sync-upstream 运行 `50019436237` 失败：merge 前没配 Git 身份，exit 128；main 和 tag 未变，自动创建了 issue #1，说明失败信号生效。修复是把 git config 步骤提前。
+- 下一步：带着修复和文档提交再跑一次 sync-upstream 成功路径，产出 v1.1.0.1，再验证无更新路径与重跑幂等，随后上线。
