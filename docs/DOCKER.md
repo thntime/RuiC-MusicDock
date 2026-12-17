@@ -44,7 +44,7 @@ services:
     container_name: musicdock
     restart: unless-stopped
     ports:
-      - "8765:8765"
+      - "3400:8765"
     volumes:
       - ./data:/data
       - ./music:/music
@@ -60,16 +60,16 @@ services:
 
 1. 备份当前 compose 文件和 `data`、`music`。
 2. 把 `image` 的版本改成新的四段 tag，执行 `docker compose pull && docker compose up -d`。
-3. 检查 `docker compose ps` 为 healthy，并请求 `http://127.0.0.1:8765/api/health` 确认 `version`。
+3. 检查 `docker compose ps` 为 healthy，并请求 `http://127.0.0.1:3400/api/health` 确认 `version`。
 4. 回滚时把 `image` 改回旧 tag，再执行 `docker compose up -d`；数据卷保持不动。
 
 升级或回滚失败时，恢复 compose 备份并重新 `docker compose up -d`。
 
 ## thntime.fun 实例
 
-家庭服务器部署目录是 `/data/music-server/`，容器名 `musicdock`，宿主端口 `8765`，入口 `http://thntime.fun:8765`。目录内另有 `README.md` 记录本次镜像 digest 和维护命令。
+家庭服务器部署目录是 `/data/music-server/`，容器名 `musicdock`，宿主端口 `3400` 映射容器 `8765`，入口 `http://thntime.fun:3400`。目录内另有 `README.md` 记录本次镜像 digest 和维护命令。
 
 ## 发布验证
 
 - 2026-12-17：`v1.1.0.0` 已通过 GitHub Actions 测试、Docker 构建与 smoke，推送 Docker Hub `1.1.0.0` 与 `latest`（digest `sha256:256bc77d673637a4803a804ea043bd2975befe1abf2064facb998b6c265167e4`），并创建同名 GitHub Release。
-- 2026-12-17：`v1.1.0.1` 已部署到 thntime.fun 的 `/data/music-server/`（digest `sha256:672d5753a8b0b9adb25bd00771c232d2b5d7334258abb7799e367ae9b97beada`），本机与公网 `/api/health` 均为 200 且 version=1.1.0.1；强制重建容器后数据保持。
+- 2026-12-17：`v1.1.0.1` 已部署到 thntime.fun 的 `/data/music-server/`（digest `sha256:672d5753a8b0b9adb25bd00771c232d2b5d7334258abb7799e367ae9b97beada`），本机与公网 `/api/health` 均为 200 且 version=1.1.0.1；强制重建容器后数据保持。线上入口已按用户要求改为 `http://thntime.fun:3400`。
