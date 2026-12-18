@@ -11,11 +11,12 @@
 
 ![音乐坞首页](docs/screenshots/home.png)
 
-音乐坞是一个本地优先的音乐工作台，macOS、Windows、Linux 都能跑。Windows 另有 **Python + FastAPI + WebView2** 桌面版：后端在本机启动，界面嵌入独立桌面窗口，不会额外打开系统浏览器；数据、曲库和设置保存在本地 SQLite。没有账号体系、云端同步或自建服务器。底层 Web 界面也可以通过浏览器访问，便于开发和调试。
+音乐坞是一个本地优先的音乐工作台，macOS、Windows、Linux 都能跑。Windows 另有 **Python + FastAPI + WebView2** 桌面版：后端在本机启动，界面嵌入独立桌面窗口，不会额外打开系统浏览器；数据、曲库和设置保存在本地 SQLite。支持本地账号登录和管理员用户管理；不含云端同步。底层 Web 界面也可以通过浏览器访问，便于开发和调试。
 
 ## 功能
 
 - **多音源聚合搜索**：网易云、酷我、5sing、Audius、ccMixter、维基共享资源、Jamendo、自由音乐档案（FMA），另外可手动开启互联网档案馆（默认关闭）。
+- **账号与用户管理**：全站登录；首次启动用环境变量创建管理员，管理员可添加用户、修改昵称和重置密码。
 - **逐源流式返回**：哪个音源先返回就先显示，不用等最慢的那个；单源超时 12 秒，不影响其它源。
 - **无损优先**：网易云通过公开聚合镜像取 FLAC（无需登录），失败自动回落官方 320K；酷我直连最高 320K；ccMixter、维基支持 FLAC/OGG 原文件。
 - **真正的完整文件**：下载前校验文件头，下载后读真实时长与码率，10 秒试听片段不会被当成整首收进曲库。
@@ -187,7 +188,17 @@ scripts\uninstall_windows.bat
 
 日志在 `%USERPROFILE%\.musicdock\musicdock.log`。
 
-默认只监听 `127.0.0.1`，不要直接暴露到公网。这是一个单用户本地工具，没有鉴权。
+默认只监听 `127.0.0.1`。服务已启用全站登录；首次启动（用户表为空）时用环境变量创建唯一管理员：
+
+| 环境变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `MUSICDOCK_ADMIN_USERNAME` | `admin` | 初始管理员用户名 |
+| `MUSICDOCK_ADMIN_PASSWORD` | 无 | 初始管理员密码，至少 8 位；未设置不会建号 |
+| `MUSICDOCK_ADMIN_NICKNAME` | `管理员` | 初始管理员昵称 |
+
+没有默认口令；未设置 `MUSICDOCK_ADMIN_PASSWORD` 或密码不足 8 位时不会创建管理员，日志和登录页会提示原因。已有用户后这些变量不再生效，改密请登录管理员页操作。登录后管理员可在「用户」页添加普通用户、修改昵称和重置密码；用户名创建后不可改。除登录页、登录接口、登录静态资源与 `/api/health` 外，页面和 API 都需要登录。
+
+会话 Cookie 为 `HttpOnly; SameSite=Lax; Path=/`，7 天有效，存于 SQLite。当前示例使用 HTTP，默认不设 `Secure`；HTTPS 部署可设 `MUSICDOCK_COOKIE_SECURE=1`。
 
 ## 命令行
 
@@ -299,7 +310,7 @@ RuiC-MusicDock/
 | GET/PUT | `/api/settings` | 设置读写 |
 | GET | `/api/health` | 健康检查 |
 
-交互式文档：`http://127.0.0.1:8765/docs`。
+接口文档入口已关闭；需要登录后使用页面和 API。
 
 ## 配置
 
@@ -310,6 +321,10 @@ RuiC-MusicDock/
 | `MUSICDOCK_HOST` | `127.0.0.1` | 监听地址 |
 | `MUSICDOCK_PORT` | `8765` | 监听端口 |
 | `MUSICDOCK_MIRRORS` | `1` | 设为 `0` 关闭公开无损镜像 |
+| `MUSICDOCK_ADMIN_USERNAME` | `admin` | 首次空库的初始管理员用户名 |
+| `MUSICDOCK_ADMIN_PASSWORD` | 无 | 首次空库的初始管理员密码（至少 8 位，不写进仓库） |
+| `MUSICDOCK_ADMIN_NICKNAME` | `管理员` | 初始管理员昵称 |
+| `MUSICDOCK_COOKIE_SECURE` | 未设置 | 设为 `1` 时登录 Cookie 加 `Secure`（HTTPS 下使用） |
 
 运行期设置：保存目录、并发数（1–4，重启生效）、默认音质、无损镜像开关。
 
@@ -320,7 +335,7 @@ source .venv/bin/activate
 pytest -q
 ```
 
-当前 46 项测试覆盖音质归一、文件名清洗（含 Windows 保留名）、歌单识别、设置读写、Range 播放、删除文件、下载参数校验、封面格式识别与落盘、歌词文件读取、跨平台文件管理器命令，以及三个海外音源的解析逻辑（Jamendo 取流顺序、FMA 行内 JSON 与封面、互联网档案馆文件筛选与码率估算）。
+当前 112 项测试覆盖音质归一、文件名清洗（含 Windows 保留名）、歌单识别、设置读写、Range 播放、删除文件、下载参数校验、封面格式识别与落盘、歌词文件读取、跨平台文件管理器命令，以及三个海外音源的解析逻辑（Jamendo 取流顺序、FMA 行内 JSON 与封面、互联网档案馆文件筛选与码率估算）；另含登录鉴权与管理员用户管理回归。
 
 ## 已知边界
 
@@ -330,7 +345,7 @@ pytest -q
 - Jamendo 只给约 128–160kbps 的免费 VBR 流，没有无损；FMA、Jamendo 的曲目许可逐首不同（部分禁止商用或改编），下载前请核对该曲目页。
 - 互联网档案馆默认关闭：检索要访问 archive.org，国内网络通常需要代理；MP3 码率随条目不同，界面按文件大小与时长估算。
 - 歌单解析上限 300 首（网易云）。
-- 单用户本地应用，没有登录鉴权；不要暴露到公网。
+- 登录鉴权已启用；纯 HTTP 部署时 Cookie 没有 `Secure` 标志，公网建议前置 HTTPS 并设置 `MUSICDOCK_COOKIE_SECURE=1`。
 - 「在文件管理器中显示」按平台走：macOS 用 Finder、Windows 调 Shell 接口
   `SHOpenFolderAndSelectItems` 在资源管理器里选中文件、Linux 用 xdg-open；
   都没有时提示不支持。（Windows 上不拼 `explorer /select,` 命令行：路径带空格时窗口都

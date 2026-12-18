@@ -7,7 +7,7 @@ MusicDock 可以打包成单进程 Python 容器。上游源码不依赖 ffmpeg�
 - Docker Hub：`thntime/ruic-musicdock`。
 - 每次成功发布都会同时推送四段版本号（如 `1.1.0.1`）和 `latest`；GitHub tag 为 `v1.1.0.1`。
 - 只构建 `linux/amd64`，不发布 GHCR。
-- 服务没有账号和鉴权。默认只绑定宿主机 `127.0.0.1`；如要开放到其他机器，需自行评估网络边界。
+- 服务已启用全站登录和管理员用户管理。首次启动（`users` 表为空）时必须提供 `MUSICDOCK_ADMIN_PASSWORD`（至少 8 位，不写进仓库）；`MUSICDOCK_ADMIN_USERNAME` 默认 `admin`，`MUSICDOCK_ADMIN_NICKNAME` 默认 `管理员`。未设置时不会创建管理员，登录页和日志会提示。默认只绑定宿主机 `127.0.0.1`；如要开放到其他机器，请同时使用 HTTPS 并评估网络边界。
 
 ## 本地构建
 
@@ -17,6 +17,8 @@ curl -fsS http://127.0.0.1:8765/api/health
 ```
 
 仓库里的 `docker-compose.yml` 使用本机构建镜像 `thntime/ruic-musicdock:local`，容器内监听 `0.0.0.0:8765`，宿主机只映射到 `127.0.0.1:8765`。
+
+首次启动前，在 compose 的 `environment` 中补上 `MUSICDOCK_ADMIN_USERNAME`、`MUSICDOCK_ADMIN_PASSWORD`（至少 8 位）和可选的 `MUSICDOCK_ADMIN_NICKNAME`；变量只在空用户表时生效，之后改密请在管理员页操作。
 
 停止：`docker compose down`。曲库和下载分别保存在仓库下的 `./data` 和 `./music`。
 
@@ -54,8 +56,19 @@ services:
       MUSICDOCK_HOME: "/data"
       MUSICDOCK_MUSIC_DIR: "/music"
       MUSICDOCK_HOST_MUSIC_DIR: "/data/music-server/music"
+      MUSICDOCK_ADMIN_USERNAME: "admin"
+      MUSICDOCK_ADMIN_PASSWORD: "${MUSICDOCK_ADMIN_PASSWORD:?请设置初始管理员密码}"
+      MUSICDOCK_ADMIN_NICKNAME: "管理员"
+      MUSICDOCK_COOKIE_SECURE: "0"
       TZ: "Asia/Shanghai"
 ```
+
+### 登录与初始管理员
+
+- 用户表为空时，`MUSICDOCK_ADMIN_PASSWORD` 至少 8 位才会创建唯一管理员；没有默认口令，密码太短或变量缺失时不会建号，登录页和日志会给出原因，服务仍会启动。
+- 已有用户后忽略管理员环境变量。登录后在右上角显示当前昵称和「退出」；管理员进入「用户」页可添加普通用户、改昵称和重置密码，用户名创建后不可改。
+- 登录状态用服务端会话和 Cookie（`HttpOnly; SameSite=Lax; Path=/`，7 天有效，存 SQLite）。当前 HTTP 示例不设 `Secure`；HTTPS 部署设 `MUSICDOCK_COOKIE_SECURE=1`。
+- 除登录页、登录接口、登录静态资源与 `/api/health` 外，页面和 API 都需要登录；`/api/health` 只返回 app、app_cn、version、sources。
 
 ### 打开目录
 

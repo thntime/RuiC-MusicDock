@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark">
   <title>音乐坞 MusicDock · 本地音乐工作站</title>
-  <meta name="description" content="多音源音乐搜索与无损下载工作台，本地优先，无需登录。">
+  <meta name="description" content="多音源音乐搜索与无损下载工作台，本地优先，登录后使用。">
   <link rel="stylesheet" href="/static/styles.css">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 </head>
@@ -51,6 +51,7 @@
         <button class="tab is-active" data-view="search" type="button">搜索</button>
         <button class="tab" data-view="library" type="button">曲库</button>
         <button class="tab" data-view="settings" type="button">设置</button>
+        <button class="tab" id="usersTab" data-view="users" type="button" hidden>用户</button>
       </nav>
 
       <div class="top-actions">
@@ -61,6 +62,14 @@
         <button class="icon-btn" id="folderBtn" type="button" aria-label="打开下载目录" title="打开下载目录">
           <svg><use href="#i-folder"/></svg>
         </button>
+        <div class="account-box" id="accountBox" hidden aria-label="当前账号">
+          <span class="account-avatar" id="accountAvatar" aria-hidden="true"></span>
+          <span class="account-text">
+            <strong id="accountNickname"></strong>
+            <small id="accountRole"></small>
+          </span>
+          <button class="text-btn account-logout" id="logoutBtn" type="button">退出</button>
+        </div>
       </div>
     </header>
 
@@ -69,7 +78,7 @@
         <div class="hero">
           <div class="hero-copy">
             <h1 id="searchTitle">把想听的，<br>留在本地。</h1>
-            <p>多音源同时搜索，无损优先，无需登录。下完自动写标签、配歌词、归档。</p>
+            <p>多音源同时搜索，无损优先。下完自动写标签、配歌词、归档。</p>
           </div>
           <aside class="source-board" aria-label="音源状态">
             <div class="board-head">
@@ -142,6 +151,21 @@
           </div>
         </header>
         <div class="library-list" id="libraryList"></div>
+      </section>
+
+      <section class="view" id="view-users" aria-labelledby="usersTitle" hidden>
+        <header class="page-head">
+          <div>
+            <h1 id="usersTitle">用户管理</h1>
+            <p class="page-sub">添加账号，修改昵称或重置密码。</p>
+          </div>
+          <div class="page-actions">
+            <button class="btn btn-primary" id="addUserBtn" type="button">
+              <svg><use href="#i-plus"/></svg>添加用户
+            </button>
+          </div>
+        </header>
+        <div class="users-panel" id="usersList" aria-live="polite"></div>
       </section>
 
       <section class="view" id="view-settings" aria-labelledby="settingsTitle" hidden>

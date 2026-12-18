@@ -40,6 +40,9 @@ const state = {
   queue: { active: [], recent: [] },
   library: [],
   settings: null,
+  user: null,
+  users: [],
+  events: null,
   playing: null,
   searchSource: null,
   libraryFilter: "",
@@ -48,6 +51,7 @@ const state = {
 };
 
 let blankTemplate = null;
+let redirectingToLogin = false;
 
 /* ---------- 小工具 ---------- */
 
@@ -183,8 +187,19 @@ function toast(title, message = "", kind = "info", timeout = 4200) {
   }, timeout);
 }
 
+function redirectToLogin() {
+  if (redirectingToLogin) return;
+  redirectingToLogin = true;
+  if (state.events) {
+    state.events.close();
+    state.events = null;
+  }
+  window.location.replace("/login");
+}
+
 async function api(path, options = {}) {
   const response = await fetch(path, {
+    credentials: "same-origin",
     headers: { "Content-Type": "application/json", ...(options.headers || {}) },
     ...options,
   });
@@ -195,6 +210,12 @@ async function api(path, options = {}) {
     payload = {};
   }
   if (!response.ok) {
+    if (response.status === 401) {
+      redirectToLogin();
+      const error = new Error("登录已过期，请重新登录");
+      error.status = 401;
+      throw error;
+    }
     const detail = typeof payload.detail === "string" ? payload.detail : `请求失败（${response.status}）`;
     throw new Error(detail);
   }
@@ -209,6 +230,7 @@ async function init() {
   buildSuggestions();
   initAmbient();
   initPlaceholder();
+  if (!(await loadCurrentUser())) return;
   await Promise.all([loadSources(), loadSettings()]);
   connectEvents();
   routeFromHash();
@@ -218,6 +240,27 @@ async function init() {
     $("#searchInput").value = initialQuery;
     runSearch(initialQuery);
   }
+}
+
+async function loadCurrentUser() {
+  try {
+    state.user = await api("/api/auth/me");
+    applyCurrentUser();
+    return true;
+  } catch (error) {
+    if (!redirectingToLogin) toast("登录状态读取失败", error.message, "error");
+    return false;
+  }
+}
+
+function applyCurrentUser() {
+  const user = state.user;
+  if (!user) return;
+  $("#accountNickname").textContent = user.nickname;
+  $("#accountRole").textContent = user.role === "admin" ? "管理员" : "普通用户";
+  $("#accountAvatar").textContent = [...String(user.nickname || user.username || "我")][0] || "我";
+  $("#usersTab").hidden = user.role !== "admin";
+  $("#accountBox").hidden = false;
 }
 
 function bindGlobalEvents() {
@@ -324,6 +367,9 @@ function bindGlobalEvents() {
 
   $("#settingsForm").addEventListener("submit", saveSettings);
   $("#libraryList").addEventListener("click", handleLibraryAction);
+  $("#logoutBtn").addEventListener("click", logout);
+  $("#addUserBtn").addEventListener("click", () => openUserForm(null));
+  $("#usersList").addEventListener("click", handleUserListAction);
 
   $("#playlistBtn").addEventListener("click", openPlaylistModal);
   $("#modalClose").addEventListener("click", closeModal);
@@ -359,8 +405,18 @@ function bindGlobalEvents() {
     $("#playerToggle").replaceChildren(icon("play"));
     document.body.classList.remove("is-playing");
   });
-  audio.addEventListener("error", () => {
-    if (state.playing) toast("试听失败", "这个音源暂时取不到可播放地址，下载后仍可本地播放。", "error");
+  audio.addEventListener("error", async () => {
+    if (!state.playing) return;
+    try {
+      const response = await fetch("/api/auth/me", { credentials: "same-origin" });
+      if (response.status === 401) {
+        redirectToLogin();
+        return;
+      }
+    } catch {
+      /* 网络错误按普通播放失败处理 */
+    }
+    toast("试听失败", "这个音源暂时取不到可播放地址，下载后仍可本地播放。", "error");
   });
 
   document.addEventListener("keydown", (event) => {
@@ -464,6 +520,224 @@ async function refreshLibraryStats() {
   } catch {
     /* 统计失败不打扰 */
   }
+}
+
+/* ---------- 账号与用户管理 ---------- */
+
+async function logout() {
+  try {
+    await api("/api/auth/logout", { method: "POST", body: "{}" });
+  } catch {
+    /* 会话已经失效也直接回登录页 */
+  }
+  redirectToLogin();
+}
+
+async function loadUsers() {
+  if (!state.user || state.user.role !== "admin") return;
+  try {
+    const payload = await api("/api/admin/users");
+    state.users = Array.isArray(payload.users) ? payload.users : [];
+    renderUsers();
+  } catch (error) {
+    toast("用户列表加载失败", error.message, "error");
+  }
+}
+
+function renderUsers() {
+  const container = $("#usersList");
+  container.replaceChildren();
+  if (!state.users.length) {
+    container.append(el("p", { class: "users-empty", text: "还没有用户。" }));
+    return;
+  }
+  container.append(
+    el(
+      "div",
+      { class: "user-row user-row-head" },
+      el("span", { text: "用户名" }),
+      el("span", { text: "昵称" }),
+      el("span", { text: "角色" }),
+      el("span", { text: "操作" })
+    )
+  );
+  for (const user of state.users) {
+    const isSelf =
+      state.user && String(user.username).toLowerCase() === String(state.user.username).toLowerCase();
+    const roleLabel = user.role === "admin" ? "管理员" : "普通用户";
+    const initial = [...String(user.nickname || user.username || "我")][0] || "我";
+    container.append(
+      el(
+        "div",
+        { class: "user-row", dataset: { username: user.username } },
+        el(
+          "span",
+          { class: "user-name" },
+          el("span", { class: "user-avatar", "aria-hidden": "true", text: initial }),
+          el("strong", { text: user.username }),
+          isSelf ? el("small", { class: "user-self", text: "当前账号" }) : null
+        ),
+        el("span", { class: "user-nickname", text: user.nickname }),
+        el(
+          "span",
+          { class: "user-role" },
+          el("span", { class: `role-pill ${user.role === "admin" ? "is-admin" : ""}`, text: roleLabel })
+        ),
+        el(
+          "span",
+          { class: "user-actions" },
+          el(
+            "button",
+            {
+              type: "button",
+              class: "btn btn-ghost user-edit-btn",
+              dataset: { userAction: "edit", username: user.username },
+            },
+            "编辑"
+          )
+        )
+      )
+    );
+  }
+}
+
+function handleUserListAction(event) {
+  const button = event.target.closest("[data-user-action='edit']");
+  if (!button) return;
+  const user = state.users.find((item) => item.username === button.dataset.username);
+  if (user) openUserForm(user);
+}
+
+function openUserForm(user = null) {
+  const editing = Boolean(user);
+  const form = el("form", { class: "user-form", id: "userForm", autocomplete: "off" });
+  const error = el("p", { class: "user-form-error", id: "userFormError", role: "alert", hidden: true });
+
+  const field = (labelText, input, hint = "") =>
+    el(
+      "label",
+      { class: "field user-field" },
+      el("span", { text: labelText }),
+      input,
+      hint ? el("small", { text: hint }) : null
+    );
+
+  let usernameInput = null;
+  if (!editing) {
+    usernameInput = el("input", {
+      id: "userUsername",
+      name: "username",
+      type: "text",
+      autocomplete: "off",
+      placeholder: "登录用，创建后不可改",
+    });
+    form.append(field("用户名", usernameInput));
+  }
+  const nicknameInput = el("input", {
+    id: "userNickname",
+    name: "nickname",
+    type: "text",
+    autocomplete: "off",
+    value: editing ? user.nickname : "",
+    placeholder: "显示在页面右上角",
+  });
+  const passwordInput = el("input", {
+    id: "userPassword",
+    name: "password",
+    type: "password",
+    autocomplete: "new-password",
+    placeholder: editing ? "留空表示不修改" : "至少 8 位",
+  });
+  form.append(
+    field("昵称", nicknameInput),
+    field(
+      editing ? "新密码（留空不改）" : "初始密码",
+      passwordInput,
+      editing ? "改密后该用户的旧登录全部失效。" : "至少 8 位。"
+    ),
+    error
+  );
+
+  const submitBtn = el(
+    "button",
+    { type: "button", class: "btn btn-primary", onclick: () => form.requestSubmit() },
+    editing ? "保存修改" : "添加用户"
+  );
+
+  const setError = (message) => {
+    error.textContent = message;
+    error.hidden = !message;
+  };
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    setError("");
+    const nickname = nicknameInput.value.trim();
+    const password = passwordInput.value;
+    if (!editing) {
+      const username = usernameInput.value.trim();
+      if (!username) return setError("用户名不能为空");
+      if (!nickname) return setError("昵称不能为空");
+      if (password.length < 8) return setError("密码至少需要 8 位");
+      submitBtn.disabled = true;
+      submitBtn.textContent = "正在添加…";
+      try {
+        await api("/api/admin/users", {
+          method: "POST",
+          body: JSON.stringify({ username, nickname, password }),
+        });
+        closeModal();
+        toast("用户已添加", `${nickname}（${username}）`, "success");
+        await loadUsers();
+      } catch (err) {
+        setError(err.message);
+        submitBtn.disabled = false;
+        submitBtn.textContent = "添加用户";
+      }
+      return;
+    }
+
+    if (!nickname) return setError("昵称不能为空");
+    if (password && password.length < 8) return setError("密码至少需要 8 位");
+    const payload = { nickname };
+    if (password) payload.password = password;
+    submitBtn.disabled = true;
+    submitBtn.textContent = "正在保存…";
+    try {
+      const updated = await api(`/api/admin/users/${encodeURIComponent(user.username)}`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      });
+      const editingSelf =
+        state.user && String(state.user.username).toLowerCase() === String(user.username).toLowerCase();
+      closeModal();
+      toast("用户已更新", `${updated.username} · ${updated.nickname}`, "success");
+      if (editingSelf) {
+        state.user.nickname = updated.nickname;
+        applyCurrentUser();
+        if (password) {
+          toast("密码已更新", "请用新密码重新登录。", "success", 4000);
+          setTimeout(redirectToLogin, 700);
+          return;
+        }
+      }
+      await loadUsers();
+    } catch (err) {
+      setError(err.message);
+      submitBtn.disabled = false;
+      submitBtn.textContent = "保存修改";
+    }
+  });
+
+  openModal({
+    title: editing ? `编辑用户 · ${user.username}` : "添加用户",
+    body: form,
+    footer: [
+      el("button", { type: "button", class: "btn btn-ghost", onclick: closeModal }, "取消"),
+      submitBtn,
+    ],
+  });
+  setTimeout(() => (usernameInput || nicknameInput).focus(), 0);
 }
 
 /* ---------- 音源状态 ---------- */
@@ -644,9 +918,18 @@ function runSearch(keyword) {
     }
   };
 
-  source.onerror = () => {
+  source.onerror = async () => {
     if (!state.search.active) return;
     source.close();
+    try {
+      const response = await fetch("/api/auth/me", { credentials: "same-origin" });
+      if (response.status === 401) {
+        redirectToLogin();
+        return;
+      }
+    } catch {
+      /* 网络错误仍按原逻辑回落或提示 */
+    }
     if (!received) fallbackSearch(keyword);
     else finishSearch("连接中断，已收到部分结果");
   };
@@ -955,7 +1238,21 @@ async function enqueueTracks(tracks) {
 }
 
 function connectEvents() {
+  if (state.events) state.events.close();
   const events = new EventSource("/api/events");
+  state.events = events;
+  events.onerror = async () => {
+    if (state.events !== events) return;
+    try {
+      const response = await fetch("/api/auth/me", { credentials: "same-origin" });
+      if (response.status === 401) {
+        events.close();
+        redirectToLogin();
+      }
+    } catch {
+      /* 网络抖动交给 EventSource 自己重连 */
+    }
+  };
   events.onmessage = (event) => {
     let payload;
     try {
@@ -1396,6 +1693,10 @@ async function handleLibraryAction(event) {
   if (button.dataset.lib === "cover") {
     try {
       const response = await fetch(`/api/library/${id}/cover`);
+      if (response.status === 401) {
+        redirectToLogin();
+        return;
+      }
       if (!response.ok) {
         let detail = "这首没有可用封面";
         try {
@@ -1906,7 +2207,11 @@ function confirmDialog(title, message) {
 /* ---------- 视图切换 ---------- */
 
 function switchView(view) {
-  if (!["search", "library", "settings"].includes(view)) view = "search";
+  const allowed =
+    view === "users"
+      ? state.user?.role === "admin"
+      : ["search", "library", "settings"].includes(view);
+  if (!allowed) view = "search";
   state.view = view;
   $$(".view").forEach((section) => {
     section.hidden = section.id !== `view-${view}`;
@@ -1927,12 +2232,13 @@ function switchView(view) {
   }
   if (view === "library") loadLibrary();
   if (view === "settings") loadSettings();
+  if (view === "users") loadUsers();
   window.scrollTo(0, 0);
 }
 
 function routeFromHash() {
   const view = location.hash.replace("#", "");
-  switchView(["search", "library", "settings"].includes(view) ? view : "search");
+  switchView(view || "search");
 }
 
 /* ---------- 动态背景 ---------- */

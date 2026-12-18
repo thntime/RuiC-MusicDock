@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <title>登录 · 音乐坞 MusicDock</title>
+  <meta name="description" content="登录音乐坞，使用多音源音乐搜索与本地曲库。">
+  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/login.css">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+</head>
+<body class="login-body">
+  <div class="login-glow" aria-hidden="true"></div>
+  <main class="login-shell">
+    <section class="login-hero" aria-labelledby="loginBrandTitle">
+      <div class="brand login-brand">
+        <span class="brand-mark" aria-hidden="true">
+          <span></span><span></span><span></span><span></span>
+        </span>
+        <span class="brand-text">
+          <strong>音乐坞</strong>
+          <small>MUSICDOCK</small>
+        </span>
+      </div>
+      <p class="login-kicker">LOCAL-FIRST MUSIC WORKSPACE</p>
+      <h1 id="loginBrandTitle">把想听的，<br><span>留在本地。</span></h1>
+      <p class="login-lead">多音源搜索与无损下载，曲库和设置都留在这台服务器上。</p>
+      <ul class="login-points" aria-label="功能特点">
+        <li>多音源搜索</li>
+        <li>无损优先</li>
+        <li>本地曲库</li>
+      </ul>
+    </section>
+
+    <section class="login-card-wrap" aria-label="登录">
+      <form class="login-card" id="loginForm" novalidate>
+        <div class="login-card-head">
+          <span class="login-badge">MEMBERS</span>
+          <h2>登录音乐坞</h2>
+          <p>使用管理员分配的账号进入。</p>
+        </div>
+        <p class="login-notice" id="loginNotice" role="status" hidden></p>
+        <label class="login-field" for="username">
+          <span>用户名</span>
+          <input id="username" name="username" type="text" autocomplete="username" placeholder="请输入用户名" required autofocus>
+        </label>
+        <label class="login-field" for="password">
+          <span>密码</span>
+          <input id="password" name="password" type="password" autocomplete="current-password" placeholder="请输入密码" required>
+        </label>
+        <p class="login-error" id="loginError" role="alert" hidden></p>
+        <button class="btn btn-primary login-submit" id="loginSubmit" type="submit">登录</button>
+        <p class="login-foot">还没有账号？请联系管理员添加。</p>
+      </form>
+    </section>
+  </main>
+  <script src="/static/login.js" defer></script>
+</body>
+</html>

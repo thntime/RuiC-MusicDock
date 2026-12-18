@@ -34,3 +34,17 @@
 - 19:33 测试：新增 `tests/test_folder_browser.py` 10 条（含无 xdg-open 自动 browser、native 回退、列表、reveal、Range、穿越、符号链接逃逸），全套 87 passed；本地无头 Edge 四个入口均弹面板、无“无法打开目录”toast、可下载 ui-check.mp3，reveal 高亮通过。
 - 23:07 用户反馈“下载是图片、曲库不能播放”。核查：`/api/library/1/cover` 返回 200 `image/png` 112257 字节，`/stream` 返回 206 `audio/flac` 32107090 字节；线上日志无 stream 请求，无头 Edge 点播放按钮 206 且 currentTime=2.68s。根因是旧下箭头实际是“下载专辑封面”，歌名/封面本身也不可点。
 - 23:07 修复：新增 `GET /api/library/{id}/download`（attachment、UTF-8 文件名、Range）；曲库下箭头改“下载歌曲”，封面按钮改图片图标；点歌名/封面可播放/暂停；补 5 按钮列宽与窄屏 grid。新增 `tests/test_library_download.py` 2 条，全套 89 passed；待发 1.1.0.9。
+
+2026-12-17 23:32 登录与用户管理任务 0 开工回执
+- 目标：全站加登录与管理员用户管理，公网 MusicDock 只对持账号者开放。
+- 顺序：账号/密码/会话底座 → 全站上锁与登录页 → 管理员用户管理 → 测试与浏览器验收 → 文档。
+- 基线：HEAD ee1c3f7（v1.1.0.9），工作区干净，pytest 89 passed，0 failed，0 skipped；无鉴权实现。
+- 约束：不改版本/工作流/线上；只改白名单；现有 89 条业务断言保留。
+- 最大风险：漏保护一条路由或旧会话；密码/会话泄露；改动破坏现有曲库与 SSE/音频。
+- 已完成任务 1：新增 `musicdock/auth.py`（users、sessions 表，scrypt 加盐慢哈希，7 天服务端会话，空库环境变量种子管理员）；`/api/auth/login|logout|me|status` 已接入，旧库原地升级。
+- 已完成任务 2：中间件保护页面与 `/api/*`，关闭 `/docs`、`/openapi.json`，`/api/health` 仅留 app、app_cn、version、sources；新增 `web/login.html|login.css|login.js`，顶栏显示昵称与退出，API、两个 EventSource、音频/封面错误在 401 时回登录页。
+- 已完成任务 3：管理员接口 `GET/POST /api/admin/users` 与 `PATCH /api/admin/users/{username}`，用户页可新增、改昵称、重置密码；普通用户 403、匿名 401，角色字段不可提权，改密清该用户会话。
+- 测试：新增 `tests/test_auth.py` 23 条，旧用例经 conftest 登录夹具保持 89 条断言；全量 112 passed、0 failed、0 skipped。反向验证：临时把 `/api/settings` 加入公开路径，匿名用例出现 `assert 200 == 401` 失败；还原后单条及全量转绿。
+- 浏览器验收（Playwright，临时库）：匿名 `/` 显示登录表单；错密码提示；管理员登录、新增 u1、改昵称小明与重置密码、退出；旧密码失败、新密码登录成功且普通用户无用户入口；API 与两个 EventSource 会话失效均回 `/login`；390px 无横向溢出，page errors 为空。
+- 文档：`README.md`、`docs/DOCKER.md` 已补首次管理员变量、登录/退出/改密、HTTP Cookie 限制；未 commit/push、未发版、未改线上；无受阻项。
+- 2026-12-18 09:00 用户要求提交、推送、打包并升级上线；本地复跑 112 passed、0 failed、0 skipped，`git diff --check` 通过。按现有 `release.yml` 自动发下一版，生产先备份 compose/数据/说明再切换，管理员变量仅空库生效。

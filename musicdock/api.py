@@ -14,11 +14,21 @@ from typing import Any
 from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import __version__
+from .auth import (
+    AuthStore,
+    COOKIE_NAME,
+    DuplicateUsername,
+    SESSION_TTL,
+    UserNotFound,
+    bootstrap_admin,
+    cookie_secure,
+    public_user,
+)
 from .config import APP_CN, APP_NAME, MUSIC_DIR, ensure_dirs
 from .cover import cover_extension, cover_mime, fetch_image
 from .download import DownloadManager
@@ -56,6 +66,26 @@ _AUDIO_TYPES = {
     "wav": "audio/wav",
     "aiff": "audio/aiff",
 }
+_PUBLIC_API_PATHS = frozenset(
+    {"/api/health", "/api/auth/login", "/api/auth/logout", "/api/auth/status"}
+)
+_LOGIN_STATIC_PATHS = frozenset(
+    {
+        "/static/login.html",
+        "/static/login.css",
+        "/static/login.js",
+        "/static/styles.css",
+        "/static/favicon.svg",
+    }
+)
+_DISABLED_DOC_PATHS = frozenset({"/docs", "/redoc", "/openapi.json"})
+
+
+def _login_page_response() -> Response:
+    target = WEB_DIR / "login.html"
+    if not target.exists():
+        return JSONResponse({"detail": "登录页文件缺失"}, status_code=500)
+    return FileResponse(target, headers={"Cache-Control": "no-store"})
 
 
 class DownloadRequest(BaseModel):
@@ -74,10 +104,28 @@ class SettingsUpdate(BaseModel):
     quality_pref: str | None = None
 
 
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+class UserCreateRequest(BaseModel):
+    username: str
+    nickname: str
+    password: str
+
+
+class UserUpdateRequest(BaseModel):
+    nickname: str | None = None
+    password: str | None = None
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     ensure_dirs()
     library = Library()
+    auth_store = AuthStore(library.path)
+    bootstrap_message = bootstrap_admin(auth_store)
     settings = library.settings()
     mirrors.set_enabled(settings.get("mirror_enabled", "1") == "1")
     search = SearchService()
@@ -90,6 +138,8 @@ async def lifespan(app: FastAPI):
     )
     await manager.start()
     app.state.library = library
+    app.state.auth_store = auth_store
+    app.state.auth_bootstrap_message = bootstrap_message
     app.state.search = search
     app.state.lyrics = lyrics
     app.state.manager = manager
@@ -106,7 +156,52 @@ def create_app() -> FastAPI:
         description="本地优先的多音源音乐搜索与下载工作台",
         version=__version__,
         lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
     )
+
+    @app.middleware("http")
+    async def auth_gate(request: Request, call_next):
+        path = request.url.path
+        if path in _DISABLED_DOC_PATHS:
+            return JSONResponse({"detail": "Not Found"}, status_code=404)
+        store: AuthStore | None = getattr(request.app.state, "auth_store", None)
+        user = None
+        if store is not None:
+            token = request.cookies.get(COOKIE_NAME)
+            if token:
+                user = store.get_session_user(token)
+        if user is not None:
+            request.state.user = user
+
+        if path.startswith("/static/"):
+            if user is not None or path in _LOGIN_STATIC_PATHS:
+                return await call_next(request)
+            if path == "/static/index.html":
+                return _login_page_response()
+            return JSONResponse({"detail": "请先登录"}, status_code=401)
+
+        if path == "/login":
+            if user is not None:
+                return RedirectResponse(url="/", status_code=302)
+            return _login_page_response()
+
+        if path == "/":
+            if user is not None:
+                return await call_next(request)
+            return _login_page_response()
+
+        if path in _PUBLIC_API_PATHS:
+            return await call_next(request)
+
+        if user is None:
+            if path.startswith("/api/"):
+                return JSONResponse({"detail": "请先登录"}, status_code=401)
+            return _login_page_response()
+
+        return await call_next(request)
+
     if WEB_DIR.exists():
         app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
 
@@ -119,19 +214,111 @@ def create_app() -> FastAPI:
 
     @app.get("/api/health")
     async def health(request: Request):
-        manager: DownloadManager = request.app.state.manager
-        library: Library = request.app.state.library
         return {
             "app": APP_NAME,
             "app_cn": APP_CN,
             "version": __version__,
-            "uptime": int(time.time() - request.app.state.started_at),
             "sources": len(BY_KEY),
-            "active_jobs": len(manager.snapshot()["active"]),
-            "library": library.stats(),
-            "music_dir": str(manager.library.settings().get("save_dir", MUSIC_DIR)),
-            "mirror_enabled": mirrors.mirror_available(),
         }
+
+    @app.get("/api/auth/status")
+    async def auth_status(request: Request):
+        store: AuthStore = request.app.state.auth_store
+        initialized = store.has_admin()
+        message = None if initialized else getattr(
+            request.app.state,
+            "auth_bootstrap_message",
+            "尚未初始化管理员：请设置 MUSICDOCK_ADMIN_PASSWORD 后重启服务。",
+        )
+        return {"initialized": initialized, "message": message}
+
+    @app.post("/api/auth/login")
+    async def auth_login(request: Request, payload: LoginRequest):
+        store: AuthStore = request.app.state.auth_store
+        user = store.authenticate(payload.username, payload.password)
+        if not user:
+            raise HTTPException(status_code=401, detail="用户名或密码错误")
+        token = store.create_session(int(user["id"]))
+        response = JSONResponse(public_user(user))
+        response.set_cookie(
+            key=COOKIE_NAME,
+            value=token,
+            max_age=SESSION_TTL,
+            httponly=True,
+            samesite="lax",
+            secure=cookie_secure(),
+            path="/",
+        )
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.post("/api/auth/logout")
+    async def auth_logout(request: Request):
+        store: AuthStore = request.app.state.auth_store
+        store.delete_session(request.cookies.get(COOKIE_NAME))
+        response = JSONResponse({"ok": True})
+        response.delete_cookie(
+            COOKIE_NAME,
+            path="/",
+            httponly=True,
+            samesite="lax",
+            secure=cookie_secure(),
+        )
+        return response
+
+    @app.get("/api/auth/me")
+    async def auth_me(request: Request):
+        user = getattr(request.state, "user", None)
+        if not user:
+            raise HTTPException(status_code=401, detail="请先登录")
+        return public_user(user)
+
+    def require_admin(request: Request) -> dict[str, Any]:
+        user = getattr(request.state, "user", None)
+        if not user:
+            raise HTTPException(status_code=401, detail="请先登录")
+        if user.get("role") != "admin":
+            raise HTTPException(status_code=403, detail="仅管理员可管理用户")
+        return user
+
+    @app.get("/api/admin/users")
+    async def admin_list_users(request: Request):
+        require_admin(request)
+        store: AuthStore = request.app.state.auth_store
+        return {"users": store.list_users()}
+
+    @app.post("/api/admin/users", status_code=201)
+    async def admin_create_user(request: Request, payload: UserCreateRequest):
+        require_admin(request)
+        store: AuthStore = request.app.state.auth_store
+        try:
+            user = store.create_user(
+                payload.username,
+                payload.nickname,
+                payload.password,
+                role="user",
+            )
+        except DuplicateUsername as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return public_user(user, include_id=True)
+
+    @app.patch("/api/admin/users/{username}")
+    async def admin_update_user(request: Request, username: str, payload: UserUpdateRequest):
+        require_admin(request)
+        store: AuthStore = request.app.state.auth_store
+        try:
+            user = store.update_user(
+                username,
+                nickname=payload.nickname,
+                password=payload.password,
+            )
+        except UserNotFound as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return public_user(user, include_id=True)
 
     @app.get("/api/sources")
     async def sources():
