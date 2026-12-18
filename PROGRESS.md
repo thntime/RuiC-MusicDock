@@ -48,3 +48,4 @@
 - 浏览器验收（Playwright，临时库）：匿名 `/` 显示登录表单；错密码提示；管理员登录、新增 u1、改昵称小明与重置密码、退出；旧密码失败、新密码登录成功且普通用户无用户入口；API 与两个 EventSource 会话失效均回 `/login`；390px 无横向溢出，page errors 为空。
 - 文档：`README.md`、`docs/DOCKER.md` 已补首次管理员变量、登录/退出/改密、HTTP Cookie 限制；未 commit/push、未发版、未改线上；无受阻项。
 - 2026-12-18 09:00 用户要求提交、推送、打包并升级上线；本地复跑 112 passed、0 failed、0 skipped，`git diff --check` 通过。按现有 `release.yml` 自动发下一版，生产先备份 compose/数据/说明再切换，管理员变量仅空库生效。
+- 2026-12-18 09:12 用户反馈“歌词加载不出来”。复现：`/api/library/1/lyrics` 200 返回本地 LRC 1378 字，前端解析 68 行，但首行时间 00:44.420，15 秒时 `syncLyrics` 得 index=-1 不更新文案，停在“正在加载歌词…”。修复：无当前行（前奏/回退）显示“♪ 前奏…”，新增 `tests/test_lyrics_ui.py` 前端回归；全量 113 passed。

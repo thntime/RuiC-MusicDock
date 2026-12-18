@@ -1759,6 +1759,7 @@ async function handleLibraryAction(event) {
 
 const LRC_TIME = /\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
 const LYRICS_POS_KEY = "musicdock.lyrics.pos";
+const LYRICS_PRELUDE_TEXT = "♪ 前奏…";
 
 function parseLrc(text) {
   const lines = [];
@@ -1825,7 +1826,7 @@ function syncLyrics(current = 0, force = false) {
   }
   if (index === state.lyrics.active && !force) return;
   state.lyrics.active = index;
-  if (index >= 0) setLyricText(lines[index].text);
+  setLyricText(index >= 0 ? lines[index].text : LYRICS_PRELUDE_TEXT);
 }
 
 function toggleLyrics() {
