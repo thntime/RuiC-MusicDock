@@ -59,3 +59,8 @@
 - 测试：新增 `tests/test_tracks_api.py` 6 条（本地假上游，覆盖 401、过期 uid、单首失败隔离、成功流、320K/128K 降级、standard/best、曲库/目录/队列不变、未调用 preview）；全量 `python -m pytest -q` = 119 passed、0 skipped。
 - 反向验证：临时把 `prefer_lossless = quality != "standard"` 改成 `quality == "standard"`，新增测试 3 failed、3 passed；还原后新增测试 6 passed。
 - 本地真实 HTTP（uvicorn + 本地假上游）：check 200（flac/wav，size 32044）；download 200 `audio/wav`，Content-Length 32044，落盘文件 32044 字节，`wave` 读取时长 2.0 秒，临时文件已删；曲库计数 0→0，`music/` 文件 0→0，上游请求仅 `/kuwo`、`/audio.wav`。
+- 任务 2 发布：功能提交 `08c4d93` 推送 main 后，Release 运行 `50206684968` 全步骤成功；产出 tag/Release `v1.1.0.12`、发布提交 `829f341`，Docker Hub 镜像 `thntime/ruic-musicdock:1.1.0.12` digest `sha256:d292f5715796cfa597d8e89fc1803f4a5f0bf08df848542451a68ddab77f1e51`。
+- 上线：备份 `docker-compose.yml.bak-20261218-101231` 与冷备 `musicdock-backup-20261218-101231.tar.gz`（63,933,274 字节，含 `data/library.db` 与 6 个 music 文件）；compose 仅 image 行从 1.1.0.11 改到 1.1.0.12，pull/up 后 `docker compose ps` 为 healthy，`/api/health` 为 1.1.0.12（公网 health 200，未登录 check/download 均 401）。
+- 登录验收：发现 `.env` 仍是初始密码、登录 401；用户提供当前密码后已将 `.env` 同步为当前密码（600）并确认仅从 `.env` 登录 200。`/api/library` 统计前后均为 `{count:2,size:63839627}`，ID 集合 `[1,2]` 一致；`music/` 6 个文件与 manifest 前后一致（sha256 `745fe148bd2bb7f623fa00cf90134edc408b4c05b39789b5086ca3c7fcaf7f0a`）。
+- 线上整曲：check `audius:6RN8l` 返回 available=true、quality=320k、ext=mp3、size=12812205、bitrate=320；download 200、`audio/mpeg`、Content-Length 与文件大小均 12812205，mutagen 读取 `audio/mp3` 时长 320.28 秒；验证临时目录与 `/tmp` 结果文件已删，曲库统计/文件清单未变。
+- 本次进度与部署记录提交只改文档，按现有 release.yml 将自动发布 `v1.1.0.13`（同代码，仅版本/文档）；随后部署 1.1.0.13 并复核 health，最终线上版本以实际部署为准。
