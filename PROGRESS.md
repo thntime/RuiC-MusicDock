@@ -49,3 +49,13 @@
 - 文档：`README.md`、`docs/DOCKER.md` 已补首次管理员变量、登录/退出/改密、HTTP Cookie 限制；未 commit/push、未发版、未改线上；无受阻项。
 - 2026-12-18 09:00 用户要求提交、推送、打包并升级上线；本地复跑 112 passed、0 failed、0 skipped，`git diff --check` 通过。按现有 `release.yml` 自动发下一版，生产先备份 compose/数据/说明再切换，管理员变量仅空库生效。
 - 2026-12-18 09:12 用户反馈“歌词加载不出来”。复现：`/api/library/1/lyrics` 200 返回本地 LRC 1378 字，前端解析 68 行，但首行时间 00:44.420，15 秒时 `syncLyrics` 得 index=-1 不更新文案，停在“正在加载歌词…”。修复：无当前行（前奏/回退）显示“♪ 前奏…”，新增 `tests/test_lyrics_ui.py` 前端回归；全量 113 passed。
+
+2026-12-18 MoviePilot 只读预检与整曲流任务 0 开工回执
+- 目标：给 MoviePilot 新增同一登录态下的只读预检与整曲流接口，不写 MusicDock 曲库。
+- 顺序：基线核对 → 公共解析/小请求探测 → 两个接口与本地假上游测试 → 反向验证 → 发版部署验收。
+- 基线：main `a20b37b`（tag `v1.1.0.11`），工作区干净，`python -m pytest -q` 为 113 passed、0 failed、0 skipped。
+- 最大风险：预检或流式接口意外走下载队列、落盘或写库；错误返回 200 HTML 或泄露上游直链；误伤现有 113 条行为。
+- 已完成任务 1：新增 `musicdock/track_service.py` 与 `POST /api/tracks/check`、`GET /api/tracks/download`；同一 `source.resolve(..., prefer_lossless=quality != "standard")` 路径，预检用 Range 小请求验证音频头，下载流式转发整曲；不经过 preview、下载队列、曲库或任何落盘逻辑。
+- 测试：新增 `tests/test_tracks_api.py` 6 条（本地假上游，覆盖 401、过期 uid、单首失败隔离、成功流、320K/128K 降级、standard/best、曲库/目录/队列不变、未调用 preview）；全量 `python -m pytest -q` = 119 passed、0 skipped。
+- 反向验证：临时把 `prefer_lossless = quality != "standard"` 改成 `quality == "standard"`，新增测试 3 failed、3 passed；还原后新增测试 6 passed。
+- 本地真实 HTTP（uvicorn + 本地假上游）：check 200（flac/wav，size 32044）；download 200 `audio/wav`，Content-Length 32044，落盘文件 32044 字节，`wave` 读取时长 2.0 秒，临时文件已删；曲库计数 0→0，`music/` 文件 0→0，上游请求仅 `/kuwo`、`/audio.wav`。

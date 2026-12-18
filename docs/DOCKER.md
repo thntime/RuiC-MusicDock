@@ -70,6 +70,12 @@ services:
 - 登录状态用服务端会话和 Cookie（`HttpOnly; SameSite=Lax; Path=/`，7 天有效，存 SQLite）。当前 HTTP 示例不设 `Secure`；HTTPS 部署设 `MUSICDOCK_COOKIE_SECURE=1`。
 - 除登录页、登录接口、登录静态资源与 `/api/health` 外，页面和 API 都需要登录；`/api/health` 只返回 app、app_cn、version、sources。
 
+### MoviePilot 只读曲目接口
+
+- `POST /api/tracks/check`：请求 `{"uids":["..."],"quality":"lossless"}`，最多 50 首；返回每首的 `uid`、`available`、`quality`、`ext`、`size`、`bitrate`、`reason`。单首失败只影响该首，其余照常返回。
+- `GET /api/tracks/download?uid=<urlencoded>&quality=lossless`：流式返回整曲，设置音频 `Content-Type` 和可得的 `Content-Length`。uid 过期 404、不可下载 409，错误为带中文原因的 JSON。
+- 两个接口都要求登录 Cookie；`quality` 仅接受 `lossless`、`best`、`standard`，分别沿用正式下载的 `prefer_lossless` 解析路径。它们不调用试听 `/api/preview`，不入下载队列、不写曲库、不写 `music/`、不生成封面或歌词；整曲由调用方落盘。uid 只来自 `/api/search` 的进程内缓存，预检和下载不延长缓存。
+
 ### 打开目录
 
 Docker 里没有桌面时（无 `DISPLAY`/`WAYLAND_DISPLAY` 或没有 `xdg-open`），"打开目录"、"打开下载目录"和曲库里的"在文件夹中显示"不会调用 `xdg-open`，而是在页面弹出"下载目录"面板：显示容器内路径、可选宿主机路径、`save_dir` 直接文件和下载入口。

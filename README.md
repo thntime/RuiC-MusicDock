@@ -296,6 +296,8 @@ RuiC-MusicDock/
 | GET | `/api/search/stream?...` | SSE 逐源返回 |
 | GET | `/api/lyrics/{uid}` | 歌词（含跨源兜底） |
 | GET | `/api/preview/{uid}` | 试听代理，透传 Range |
+| POST | `/api/tracks/check` | MoviePilot 只读预检，body `{uids:[...], quality}`，最多 50 首 |
+| GET | `/api/tracks/download?uid=&quality=` | MoviePilot 整曲流，不写曲库、不入下载队列 |
 | POST | `/api/downloads` | 入队，body `{items:[{uid}], quality}` |
 | GET | `/api/downloads` | 活动任务 + 最近完成 |
 | DELETE | `/api/downloads/{job_id}` | 取消任务 |
@@ -311,6 +313,22 @@ RuiC-MusicDock/
 | GET | `/api/health` | 健康检查 |
 
 接口文档入口已关闭；需要登录后使用页面和 API。
+
+### MoviePilot 只读曲目接口
+
+`POST /api/tracks/check` 与 `GET /api/tracks/download` 沿用现有 Cookie 登录态（先调用 `/api/auth/login`），未登录返回 401。它们只读取 `/api/search` 进程内缓存里的 uid，不会刷新搜索缓存时间；uid 过期后，预检返回该首 `available:false` 和“搜索结果已过期，请重新搜索”，下载返回 404 和同一中文原因。
+
+```json
+POST /api/tracks/check
+{"uids":["kuwo:123"],"quality":"lossless"}
+
+{"results":[{"uid":"kuwo:123","available":true,"quality":"flac","ext":"flac","size":123,"bitrate":0,"reason":""}]}
+```
+
+- `quality` 仅接受 `lossless`、`best`、`standard`。`lossless`/`best` 调用与正式下载相同的 `source.resolve(..., prefer_lossless=True)`，拿不到无损时由音源回落 320K/128K；`standard` 传 `prefer_lossless=False`。结果里的 `quality`、`ext`、`bitrate` 是实际解析到的音质。
+- 预检最多 50 首，逐首隔离错误：某首解析失败或小请求探测发现不是可读音频，只把该首标为 `available:false` 并给出中文 `reason`，其余结果照常返回。探测用 Range 读取少量字节，不经过 `/api/preview`。
+- 下载按 `uid` 重新走同一解析入口，流式返回整曲并设置音频 `Content-Type`；上游有 `Content-Length`（或解析结果有大小）时一并返回。解析不到或上游返回错误/HTML 时返回 409 中文 JSON，不返回上游直链。
+- 两个接口都不调用下载队列、不写曲库数据库、不写 `music/` 文件，也不生成封面、歌词或临时曲目。整曲由调用方（MoviePilot）自行落盘。
 
 ## 配置
 
@@ -335,7 +353,7 @@ source .venv/bin/activate
 pytest -q
 ```
 
-当前 113 项测试覆盖音质归一、文件名清洗（含 Windows 保留名）、歌单识别、设置读写、Range 播放、删除文件、下载参数校验、封面格式识别与落盘、歌词文件读取、跨平台文件管理器命令，以及三个海外音源的解析逻辑（Jamendo 取流顺序、FMA 行内 JSON 与封面、互联网档案馆文件筛选与码率估算）；另含登录鉴权、管理员用户管理与歌词前奏同步回归。
+当前 119 项测试覆盖音质归一、文件名清洗（含 Windows 保留名）、歌单识别、设置读写、Range 播放、删除文件、下载参数校验、封面格式识别与落盘、歌词文件读取、跨平台文件管理器命令，以及三个海外音源的解析逻辑（Jamendo 取流顺序、FMA 行内 JSON 与封面、互联网档案馆文件筛选与码率估算）；另含登录鉴权、管理员用户管理、歌词前奏同步回归和 MoviePilot 只读预检/整曲流（本地假上游）。
 
 ## 已知边界
 

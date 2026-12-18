@@ -46,6 +46,15 @@ import httpx
 from .sources import BY_KEY, get_source, source_infos
 from .sources import mirrors
 from .sources.base import SourceError
+from .track_service import (
+    QUALITY_VALUES,
+    SEARCH_EXPIRED_REASON,
+    TrackUnavailable,
+    check_tracks,
+    error_reason,
+    open_audio_stream,
+    resolve_target,
+)
 
 def _resolve_web_dir() -> Path:
     """PyInstaller 打包后静态文件在 _MEIPASS/web，源码运行时在项目根目录。"""
@@ -90,6 +99,11 @@ def _login_page_response() -> Response:
 
 class DownloadRequest(BaseModel):
     items: list[dict[str, Any]] = Field(default_factory=list)
+    quality: str = "lossless"
+
+
+class TracksCheckRequest(BaseModel):
+    uids: list[str] = Field(default_factory=list)
     quality: str = "lossless"
 
 
@@ -367,6 +381,72 @@ def create_app() -> FastAPI:
                 "X-Accel-Buffering": "no",
             },
         )
+
+    @app.post("/api/tracks/check")
+    async def tracks_check(request: Request, payload: TracksCheckRequest):
+        if not payload.uids:
+            raise HTTPException(status_code=400, detail="uids 不能为空")
+        if len(payload.uids) > 50:
+            raise HTTPException(status_code=400, detail="一次最多检查 50 首")
+        if payload.quality not in QUALITY_VALUES:
+            raise HTTPException(
+                status_code=400, detail="quality 只能是 lossless、best 或 standard"
+            )
+        search_service: SearchService = request.app.state.search
+        entries = [(uid, search_service.get(uid)) for uid in payload.uids]
+        async with make_client() as client:
+            results = await check_tracks(client, entries, payload.quality)
+        return {"results": results}
+
+    @app.get("/api/tracks/download")
+    async def tracks_download(
+        request: Request,
+        uid: str = Query(...),
+        quality: str = "lossless",
+    ):
+        if quality not in QUALITY_VALUES:
+            raise HTTPException(
+                status_code=400, detail="quality 只能是 lossless、best 或 standard"
+            )
+        search_service: SearchService = request.app.state.search
+        track = search_service.get(uid)
+        if track is None:
+            raise HTTPException(status_code=404, detail=SEARCH_EXPIRED_REASON)
+
+        client = make_client()
+        prepared = None
+        try:
+            try:
+                target = await resolve_target(client, track, quality)
+            except (asyncio.TimeoutError, TimeoutError, httpx.TimeoutException) as exc:
+                raise HTTPException(
+                    status_code=409, detail="解析音频超时，请稍后重试"
+                ) from exc
+            except Exception as exc:
+                raise HTTPException(status_code=409, detail=error_reason(exc)) from exc
+            try:
+                prepared = await open_audio_stream(client, target)
+            except TrackUnavailable as exc:
+                raise HTTPException(status_code=409, detail=str(exc)) from exc
+            except (asyncio.TimeoutError, TimeoutError, httpx.TimeoutException) as exc:
+                raise HTTPException(
+                    status_code=409, detail="读取音频超时，请稍后重试"
+                ) from exc
+            except Exception as exc:
+                raise HTTPException(status_code=409, detail=error_reason(exc)) from exc
+            response = StreamingResponse(
+                prepared.iter_bytes(),
+                status_code=200,
+                headers=prepared.headers,
+                media_type=prepared.media_type,
+            )
+        except Exception:
+            if prepared is not None:
+                await prepared.aclose()
+            else:
+                await client.aclose()
+            raise
+        return response
 
     @app.get("/api/track/{uid:path}")
     async def track_detail(request: Request, uid: str):
